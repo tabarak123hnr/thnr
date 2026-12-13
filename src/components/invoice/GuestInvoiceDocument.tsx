@@ -249,7 +249,7 @@ export const GuestInvoiceDocument = forwardRef<
                     {fmtMoney(invoice.roomChargesBefore || invoice.roomCharges, rs)}
                   </td>
                 </tr>
-                {invoice.taxAmount > 0 && !showFood ? (
+                {invoice.roomTaxAmount > 0 ? (
                   <tr>
                     <td
                       style={tdLeft}
@@ -260,32 +260,37 @@ export const GuestInvoiceDocument = forwardRef<
                         {invoice.taxPercent}% sales tax
                       </span>
                     </td>
-                    <td style={tdGrandTotalValue}>
-                      {fmtMoney(invoice.totalBill, rs)}
+                    <td style={tdCenter}>1</td>
+                    <td style={tdRight}>{fmtMoney(invoice.roomTaxAmount, rs)}</td>
+                    <td style={{ ...tdRight, fontWeight: 700 }}>
+                      {fmtMoney(invoice.roomTaxAmount, rs)}
                     </td>
                   </tr>
-
-                  {/* Amount Paid */}
+                ) : null}
+                {invoice.discountPercent > 0 && invoice.discountAmount > 0 ? (
                   <tr>
                     <td
                       style={tdLeft}
                       data-print-summary={`Discount · ${invoice.discountPercent}%`}
                     >
                       Discount
-                      <span style={{ display: "block", fontSize: 11, color: MUTED, marginTop: 2 }}>
-                        {invoice.discountPercent}% off room (after GST) ·{" "}
-                        {fmtMoney(invoice.discountedNightlyRate, rs)} / night
-                      </span>
                     </td>
-                    <td style={tdSettlementValue}>
-                      {fmtMoney(invoice.amountPaid, rs)}
+                    <td style={tdCenter}>1</td>
+                    <td style={tdRight}>−{fmtMoney(invoice.discountAmount, rs)}</td>
+                    <td style={{ ...tdRight, fontWeight: 700 }}>
+                      −{fmtMoney(invoice.discountAmount, rs)}
                     </td>
                   </tr>
-
-                  {/* Balance Due */}
+                ) : null}
+                {invoice.otherExtras > 0 ? (
                   <tr>
-                    <td colSpan={3} style={tdSettlementLabel}>
-                      Balance Due
+                    <td style={tdLeft} data-print-summary="Extras / miscellaneous">
+                      Extras / miscellaneous
+                    </td>
+                    <td style={tdCenter}>1</td>
+                    <td style={tdRight}>{fmtMoney(invoice.otherExtras, rs)}</td>
+                    <td style={{ ...tdRight, fontWeight: 700 }}>
+                      {fmtMoney(invoice.otherExtras, rs)}
                     </td>
                   </tr>
                 ) : null}
@@ -304,10 +309,29 @@ export const GuestInvoiceDocument = forwardRef<
                         {line.orderToken} · {line.paymentStatus === "paid" ? "Paid" : "Due"}
                       </span>
                     </td>
+                    <td style={tdCenter}>{line.qty}</td>
+                    <td style={tdRight}>{fmtMoney(line.unitPrice, rs)}</td>
+                    <td style={{ ...tdRight, fontWeight: 700 }}>
+                      {fmtMoney(line.amount, rs)}
+                    </td>
                   </tr>
                 ))
               : null}
-            {!showRoom && showFood && invoice.taxAmount > 0 ? (
+            {showFood && (invoice.foodServiceCharge ?? 0) > 0 ? (
+              <tr>
+                <td style={tdLeft} data-print-summary="Service charge">
+                  Service charge
+                </td>
+                <td style={tdCenter}>1</td>
+                <td style={tdRight}>
+                  {fmtMoney(invoice.foodServiceCharge ?? 0, rs)}
+                </td>
+                <td style={{ ...tdRight, fontWeight: 700 }}>
+                  {fmtMoney(invoice.foodServiceCharge ?? 0, rs)}
+                </td>
+              </tr>
+            ) : null}
+            {showFood && invoice.foodTaxAmount > 0 ? (
               <tr>
                 <td
                   style={tdLeft}
@@ -315,16 +339,42 @@ export const GuestInvoiceDocument = forwardRef<
                 >
                   {invoice.taxLabel || "GST"}
                   <span style={{ display: "block", fontSize: 11, color: MUTED, marginTop: 2 }}>
-                    {invoice.taxPercent}% sales tax on food
+                    {invoice.taxPercent}% sales tax
                   </span>
                 </td>
                 <td style={tdCenter}>1</td>
-                <td style={tdRight}>{fmtMoney(invoice.taxAmount, rs)}</td>
+                <td style={tdRight}>{fmtMoney(invoice.foodTaxAmount, rs)}</td>
                 <td style={{ ...tdRight, fontWeight: 700 }}>
-                  {fmtMoney(invoice.taxAmount, rs)}
+                  {fmtMoney(invoice.foodTaxAmount, rs)}
                 </td>
               </tr>
             ) : null}
+            {showMisc
+              ? (invoice.miscLines ?? []).map((line, i) => (
+                  <tr key={`${line.billNumber}-${i}`}>
+                    <td style={tdLeft} data-print-summary={line.name}>
+                      {line.name}
+                    </td>
+                    <td style={tdCenter}>{line.qty}</td>
+                    <td style={tdRight}>{fmtMoney(line.unitPrice, rs)}</td>
+                    <td style={{ ...tdRight, fontWeight: 700 }}>
+                      {fmtMoney(line.amount, rs)}
+                    </td>
+                  </tr>
+                ))
+              : null}
+            <tr>
+              <td colSpan={3} style={tdSettlementLabel}>Total amount</td>
+              <td style={tdGrandTotalValue}>{fmtMoney(invoice.totalBill, rs)}</td>
+            </tr>
+            <tr>
+              <td colSpan={3} style={tdSettlementLabel}>Amount paid</td>
+              <td style={tdSettlementValue}>{fmtMoney(invoice.amountPaid, rs)}</td>
+            </tr>
+            <tr>
+              <td colSpan={3} style={tdSettlementLabel}>Balance due</td>
+              <td style={tdSettlementValue}>{fmtMoney(invoice.balanceDue, rs)}</td>
+            </tr>
           </tbody>
         </table>
 
@@ -435,9 +485,6 @@ export const GuestInvoiceDocument = forwardRef<
                   </div>
                 </div>
               ) : null}
-            </div>
-          );
-        })()}
 
         {/* Footer */}
         <div
@@ -608,21 +655,30 @@ const partyLine: CSSProperties = {
 };
 
 const thCell: CSSProperties = {
-  border: `1px solid ${RULE}`,
-  padding: "8px 10px",
-  textAlign: "left",
   padding: "10px 6px",
   borderBottom: `1px solid ${RULE}`,
   borderTop: `1px solid ${RULE}`,
   fontSize: 11,
   letterSpacing: "0.12em",
   textTransform: "uppercase",
-  color: MUTED,
   fontWeight: 700,
   color: INK,
   background: PAPER,
-  boxSizing: "border-box",
 };
+
+const thLeft: CSSProperties = { ...thCell, textAlign: "left" };
+const thCenter: CSSProperties = { ...thCell, textAlign: "center" };
+const thRight: CSSProperties = { ...thCell, textAlign: "right" };
+
+const tdLeft: CSSProperties = {
+  padding: "12px 6px",
+  borderBottom: `1px solid ${LINE}`,
+  verticalAlign: "top",
+  color: INK,
+  background: PAPER,
+};
+const tdCenter: CSSProperties = { ...tdLeft, textAlign: "center" };
+const tdRight: CSSProperties = { ...tdLeft, textAlign: "right" };
 
 const tdGrandTotalValue: CSSProperties = {
   border: `1px solid ${RULE}`,
