@@ -5,10 +5,10 @@ import { paymentPlanLabel, paymentStatusLabel } from "../../lib/paymentDisplay";
 import { formatRs } from "../../lib/utils";
 
 /** Ink-friendly palette — white paper, black text, thin gray rules only. */
-const INK = "#1a1a1a";
-const MUTED = "#555555";
-const LINE = "#cccccc";
-const RULE = "#1a1a1a";
+const INK = "#000000";
+const MUTED = "#222222";
+const LINE = "#666666";
+const RULE = "#000000";
 const PAPER = "#ffffff";
 
 function fmtDate(iso: string) {
@@ -66,6 +66,7 @@ export const GuestInvoiceDocument = forwardRef<
         background: PAPER,
         color: INK,
         fontFamily: "Arial, Helvetica, sans-serif",
+        fontWeight: 500,
         border: `1px solid ${RULE}`,
         boxSizing: "border-box",
       }}
@@ -134,11 +135,17 @@ export const GuestInvoiceDocument = forwardRef<
                 Issued {fmtDate(invoice.issuedAt)}
               </p>
             </div>
-            <p style={{ margin: "10px 0 0", fontSize: 12, color: MUTED }}>
+            <p
+              data-print-hide
+              style={{ margin: "10px 0 0", fontSize: 12, color: MUTED }}
+            >
               Status: <strong style={{ color: INK }}>{statusLabel}</strong>
             </p>
             {invoice.paymentMethod ? (
-              <p style={{ margin: "4px 0 0", fontSize: 12, color: MUTED }}>
+              <p
+                data-print-hide
+                style={{ margin: "4px 0 0", fontSize: 12, color: MUTED }}
+              >
                 Payment: <strong style={{ color: INK }}>{invoice.paymentMethod}</strong>
               </p>
             ) : null}
@@ -190,6 +197,7 @@ export const GuestInvoiceDocument = forwardRef<
         </div>
 
         <p
+          data-print-hide
           style={{
             margin: "0 0 14px",
             fontSize: 11,
@@ -202,222 +210,55 @@ export const GuestInvoiceDocument = forwardRef<
           {paymentPlanLabel(invoice.paymentTiming)}
         </p>
 
-        {/* Summary items calculation */}
-        {(() => {
-          const summaryRows: { label: string; value: string }[] = [];
-
-          if (isFood) {
-            summaryRows.push({
-              label: "Total",
-              value: fmtMoney(invoice.foodTotal, rs),
-            });
-            if (invoice.foodServiceCharge && invoice.foodServiceCharge > 0) {
-              summaryRows.push({
-                label: "Service",
-                value: fmtMoney(invoice.foodServiceCharge, rs),
-              });
-            }
-            if (invoice.foodTaxAmount > 0 || invoice.taxAmount > 0) {
-              const taxAmt = invoice.foodTaxAmount || invoice.taxAmount;
-              summaryRows.push({
-                label: invoice.taxPercent > 0 ? `GST (${invoice.taxPercent}%)` : (invoice.taxLabel || "GST"),
-                value: fmtMoney(taxAmt, rs),
-              });
-            }
-          } else if (isMisc) {
-            summaryRows.push({
-              label: "Total",
-              value: fmtMoney(invoice.miscTotal || invoice.totalBill, rs),
-            });
-            summaryRows.push({
-              label: "GST",
-              value: "0% (Exempt)",
-            });
-          } else if (invoice.type === "room") {
-            const roomSubtotal = (invoice.roomChargesBefore || invoice.roomCharges) + invoice.otherExtras;
-            summaryRows.push({
-              label: "Total",
-              value: fmtMoney(roomSubtotal, rs),
-            });
-            if (invoice.discountAmount > 0) {
-              summaryRows.push({
-                label: invoice.discountPercent > 0 ? `Discount (${invoice.discountPercent}%)` : "Discount",
-                value: `−${fmtMoney(invoice.discountAmount, rs)}`,
-              });
-            }
-            if (invoice.taxAmount > 0) {
-              summaryRows.push({
-                label: invoice.taxPercent > 0 ? `GST (${invoice.taxPercent}%)` : (invoice.taxLabel || "GST"),
-                value: fmtMoney(invoice.taxAmount, rs),
-              });
-            }
-          } else {
-            // Overall invoice
-            const overallSubtotal =
-              (invoice.roomChargesBefore || invoice.roomCharges) +
-              invoice.otherExtras +
-              invoice.foodTotal +
-              (invoice.miscTotal || 0);
-            summaryRows.push({
-              label: "Total",
-              value: fmtMoney(overallSubtotal, rs),
-            });
-            if (invoice.discountAmount > 0) {
-              summaryRows.push({
-                label: invoice.discountPercent > 0 ? `Room Discount (${invoice.discountPercent}%)` : "Discount",
-                value: `−${fmtMoney(invoice.discountAmount, rs)}`,
-              });
-            }
-            if (invoice.foodServiceCharge && invoice.foodServiceCharge > 0) {
-              summaryRows.push({
-                label: "Food Service",
-                value: fmtMoney(invoice.foodServiceCharge, rs),
-              });
-            }
-            if (invoice.roomTaxAmount > 0) {
-              summaryRows.push({
-                label: `Room GST${invoice.taxPercent > 0 ? ` (${invoice.taxPercent}%)` : ""}`,
-                value: fmtMoney(invoice.roomTaxAmount, rs),
-              });
-            }
-            if (invoice.foodTaxAmount > 0) {
-              summaryRows.push({
-                label: "Food GST",
-                value: fmtMoney(invoice.foodTaxAmount, rs),
-              });
-            }
-            if (invoice.miscTotal && invoice.miscTotal > 0) {
-              summaryRows.push({
-                label: "Misc GST",
-                value: "0% (Exempt)",
-              });
-            }
-          }
-
-          const hasLineItems =
-            showRoom ||
-            (showFood && invoice.foodLines.length > 0) ||
-            (showMisc && Boolean(invoice.miscLines?.length));
-
-          return (
-            <div style={{ marginTop: 8 }}>
-              {/* Structured Invoice Table */}
-              <table
-                style={{
-                  width: "100%",
-                  borderCollapse: "collapse",
-                  fontSize: 13,
-                  color: INK,
-                  fontFamily: "Arial, Helvetica, sans-serif",
-                }}
-              >
-                <colgroup>
-                  <col style={{ width: "10%" }} />
-                  <col style={{ width: "52%" }} />
-                  <col style={{ width: "19%" }} />
-                  <col style={{ width: "19%" }} />
-                </colgroup>
-                <thead>
+        {/* Line items */}
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 14,
+          }}
+        >
+          <thead>
+            <tr>
+              <th style={thLeft}>Description</th>
+              <th style={thCenter}>Qty</th>
+              <th style={thRight}>Price</th>
+              <th style={thRight}>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {showRoom ? (
+              <>
+                <tr>
+                  <td
+                    style={tdLeft}
+                    data-print-summary={`Room ${invoice.roomNumber} — ${invoice.nights} night${invoice.nights === 1 ? "" : "s"}`}
+                  >
+                    Room {invoice.roomNumber} — accommodation
+                    <span style={{ display: "block", fontSize: 11, color: MUTED, marginTop: 2 }}>
+                      {invoice.nights} night{invoice.nights === 1 ? "" : "s"} @{" "}
+                      {fmtMoney(invoice.nightlyRate, rs)}
+                      {invoice.discountPercent > 0
+                        ? ` · ${invoice.discountPercent}% off`
+                        : ""}
+                    </span>
+                  </td>
+                  <td style={tdCenter}>{invoice.nights}</td>
+                  <td style={tdRight}>{fmtMoney(invoice.nightlyRate, rs)}</td>
+                  <td style={{ ...tdRight, fontWeight: 700 }}>
+                    {fmtMoney(invoice.roomChargesBefore || invoice.roomCharges, rs)}
+                  </td>
+                </tr>
+                {invoice.taxAmount > 0 && !showFood ? (
                   <tr>
-                    <th style={thCell}>Qty</th>
-                    <th style={thCell}>Item Detail</th>
-                    <th style={thCell}>Price</th>
-                    <th style={thCell}>Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {/* Room lines */}
-                  {showRoom ? (
-                    <>
-                      <tr>
-                        <td style={tdCell}>{invoice.nights}</td>
-                        <td style={tdCell}>
-                          Room {invoice.roomNumber} — Accommodation
-                          <span style={{ display: "block", fontSize: 11, color: MUTED, marginTop: 2 }}>
-                            {invoice.nights} night{invoice.nights === 1 ? "" : "s"} @ {fmtMoney(invoice.nightlyRate, rs)}
-                            {invoice.discountPercent > 0 ? ` · ${invoice.discountPercent}% off` : ""}
-                          </span>
-                        </td>
-                        <td style={tdCell}>{fmtMoney(invoice.nightlyRate, rs)}</td>
-                        <td style={tdCell}>
-                          {fmtMoney(invoice.roomChargesBefore || invoice.roomCharges, rs)}
-                        </td>
-                      </tr>
-                      {invoice.otherExtras > 0 ? (
-                        <tr>
-                          <td style={tdCell}>1</td>
-                          <td style={tdCell}>Extras / Additional room charges</td>
-                          <td style={tdCell}>{fmtMoney(invoice.otherExtras, rs)}</td>
-                          <td style={tdCell}>{fmtMoney(invoice.otherExtras, rs)}</td>
-                        </tr>
-                      ) : null}
-                    </>
-                  ) : null}
-
-                  {/* Food lines */}
-                  {showFood
-                    ? invoice.foodLines.map((line, i) => (
-                        <tr key={`${line.orderToken}-${i}`}>
-                          <td style={tdCell}>{line.qty}</td>
-                          <td style={tdCell}>
-                            {line.name}
-                            {line.orderToken ? (
-                              <span style={{ display: "block", fontSize: 11, color: MUTED, marginTop: 2 }}>
-                                Order #{line.orderToken} · {line.paymentStatus === "paid" ? "Paid" : "Due"}
-                              </span>
-                            ) : null}
-                          </td>
-                          <td style={tdCell}>{fmtMoney(line.unitPrice, rs)}</td>
-                          <td style={tdCell}>{fmtMoney(line.amount, rs)}</td>
-                        </tr>
-                      ))
-                    : null}
-
-                  {/* Misc lines */}
-                  {showMisc && invoice.miscLines?.length
-                    ? invoice.miscLines.map((line, i) => (
-                        <tr key={`${line.billNumber}-${line.name}-${i}`}>
-                          <td style={tdCell}>{line.qty}</td>
-                          <td style={tdCell}>
-                            {line.name}
-                            {line.billNumber ? (
-                              <span style={{ display: "block", fontSize: 11, color: MUTED, marginTop: 2 }}>
-                                {line.billNumber} · Miscellaneous · {line.paymentStatus === "paid" ? "Paid" : "Due"}
-                              </span>
-                            ) : null}
-                          </td>
-                          <td style={tdCell}>{fmtMoney(line.unitPrice, rs)}</td>
-                          <td style={tdCell}>{fmtMoney(line.amount, rs)}</td>
-                        </tr>
-                      ))
-                    : null}
-
-                  {!hasLineItems ? (
-                    <tr>
-                      <td colSpan={4} style={{ ...tdCell, textAlign: "center", padding: "16px", color: MUTED }}>
-                        No items recorded
-                      </td>
-                    </tr>
-                  ) : null}
-
-                  {/* Summary Rows (aligned in Price & Amount columns) */}
-                  {summaryRows.map((row, idx) => (
-                    <tr key={idx}>
-                      <td colSpan={2} style={{ border: "none" }} />
-                      <td style={tdSummaryLabel}>{row.label}</td>
-                      <td style={tdSummaryValue}>{row.value}</td>
-                    </tr>
-                  ))}
-
-                  {/* Spacer before Grand Total */}
-                  <tr style={{ height: 10 }}>
-                    <td colSpan={4} style={{ border: "none", padding: 0 }} />
-                  </tr>
-
-                  {/* Grand Total Row */}
-                  <tr>
-                    <td colSpan={3} style={tdGrandTotalLabel}>
-                      Grand Total
+                    <td
+                      style={tdLeft}
+                      data-print-summary={`${invoice.taxLabel || "GST"} (${invoice.taxPercent}%)`}
+                    >
+                      {invoice.taxLabel || "GST"}
+                      <span style={{ display: "block", fontSize: 11, color: MUTED, marginTop: 2 }}>
+                        {invoice.taxPercent}% sales tax
+                      </span>
                     </td>
                     <td style={tdGrandTotalValue}>
                       {fmtMoney(invoice.totalBill, rs)}
@@ -426,8 +267,15 @@ export const GuestInvoiceDocument = forwardRef<
 
                   {/* Amount Paid */}
                   <tr>
-                    <td colSpan={3} style={tdSettlementLabel}>
-                      Amount Paid
+                    <td
+                      style={tdLeft}
+                      data-print-summary={`Discount · ${invoice.discountPercent}%`}
+                    >
+                      Discount
+                      <span style={{ display: "block", fontSize: 11, color: MUTED, marginTop: 2 }}>
+                        {invoice.discountPercent}% off room (after GST) ·{" "}
+                        {fmtMoney(invoice.discountedNightlyRate, rs)} / night
+                      </span>
                     </td>
                     <td style={tdSettlementValue}>
                       {fmtMoney(invoice.amountPaid, rs)}
@@ -439,17 +287,46 @@ export const GuestInvoiceDocument = forwardRef<
                     <td colSpan={3} style={tdSettlementLabel}>
                       Balance Due
                     </td>
+                  </tr>
+                ) : null}
+              </>
+            ) : null}
+            {showFood
+              ? invoice.foodLines.map((line, i) => (
+                  <tr key={`${line.orderToken}-${i}`}>
                     <td
-                      style={{
-                        ...tdSettlementValue,
-                        color: invoice.balanceDue > 0 ? "#b91c1c" : INK,
-                      }}
+                      style={tdLeft}
+                      data-print-summary={line.name}
+                      data-print-food
                     >
-                      {fmtMoney(invoice.balanceDue, rs)}
+                      {line.name}
+                      <span style={{ display: "block", fontSize: 11, color: MUTED, marginTop: 2 }}>
+                        {line.orderToken} · {line.paymentStatus === "paid" ? "Paid" : "Due"}
+                      </span>
                     </td>
                   </tr>
-                </tbody>
-              </table>
+                ))
+              : null}
+            {!showRoom && showFood && invoice.taxAmount > 0 ? (
+              <tr>
+                <td
+                  style={tdLeft}
+                  data-print-summary={`${invoice.taxLabel || "GST"} (${invoice.taxPercent}%)`}
+                >
+                  {invoice.taxLabel || "GST"}
+                  <span style={{ display: "block", fontSize: 11, color: MUTED, marginTop: 2 }}>
+                    {invoice.taxPercent}% sales tax on food
+                  </span>
+                </td>
+                <td style={tdCenter}>1</td>
+                <td style={tdRight}>{fmtMoney(invoice.taxAmount, rs)}</td>
+                <td style={{ ...tdRight, fontWeight: 700 }}>
+                  {fmtMoney(invoice.taxAmount, rs)}
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
 
               {/* Overall Stay Category Breakdown (for combined folio) */}
               {isOverall ? (
@@ -564,6 +441,7 @@ export const GuestInvoiceDocument = forwardRef<
 
         {/* Footer */}
         <div
+          data-print-hide
           style={{
             marginTop: 56,
             paddingTop: 28,
@@ -610,6 +488,7 @@ export const GuestInvoiceDocument = forwardRef<
 
         {/* Signature lines for printed copies */}
         <div
+          data-print-hide
           style={{
             marginTop: 48,
             display: "grid",
@@ -732,51 +611,13 @@ const thCell: CSSProperties = {
   border: `1px solid ${RULE}`,
   padding: "8px 10px",
   textAlign: "left",
-  fontSize: 13,
-  fontWeight: 700,
-  color: INK,
-  background: PAPER,
-  boxSizing: "border-box",
-};
-
-const tdCell: CSSProperties = {
-  border: `1px solid ${RULE}`,
-  padding: "7px 10px",
-  textAlign: "left",
-  fontSize: 13,
-  color: INK,
-  background: PAPER,
-  verticalAlign: "middle",
-  boxSizing: "border-box",
-};
-
-const tdSummaryLabel: CSSProperties = {
-  border: `1px solid ${RULE}`,
-  padding: "6px 10px",
-  textAlign: "left",
-  fontSize: 13,
-  fontWeight: 700,
-  color: INK,
-  background: PAPER,
-  boxSizing: "border-box",
-};
-
-const tdSummaryValue: CSSProperties = {
-  border: `1px solid ${RULE}`,
-  padding: "6px 10px",
-  textAlign: "left",
-  fontSize: 13,
-  fontWeight: 600,
-  color: INK,
-  background: PAPER,
-  boxSizing: "border-box",
-};
-
-const tdGrandTotalLabel: CSSProperties = {
-  border: `1px solid ${RULE}`,
-  padding: "8px 10px",
-  textAlign: "left",
-  fontSize: 14,
+  padding: "10px 6px",
+  borderBottom: `1px solid ${RULE}`,
+  borderTop: `1px solid ${RULE}`,
+  fontSize: 11,
+  letterSpacing: "0.12em",
+  textTransform: "uppercase",
+  color: MUTED,
   fontWeight: 700,
   color: INK,
   background: PAPER,
@@ -821,14 +662,14 @@ const totalRow: CSSProperties = {
   justifyContent: "space-between",
   alignItems: "center",
   padding: "5px 0",
-  fontSize: 13,
+  fontSize: 14,
   color: INK,
   background: PAPER,
 };
 
 const footerTitle: CSSProperties = {
   margin: 0,
-  fontSize: 10,
+  fontSize: 11,
   fontWeight: 700,
   letterSpacing: "0.12em",
   textTransform: "uppercase",
@@ -837,7 +678,7 @@ const footerTitle: CSSProperties = {
 
 const footerBody: CSSProperties = {
   margin: "8px 0 0",
-  fontSize: 11,
+  fontSize: 12,
   color: MUTED,
   lineHeight: 1.5,
 };

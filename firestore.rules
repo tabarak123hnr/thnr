@@ -156,6 +156,49 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Shared email alert configuration is admin-managed; event logs are server-only.
+    match /systemSettings/emailNotifications {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly([
+          'enabled', 'recipientEmail', 'sections', 'updatedAt', 'updatedBy'
+        ])
+        && request.resource.data.enabled is bool
+        && request.resource.data.recipientEmail is string
+        && request.resource.data.recipientEmail.size() <= 254
+        && request.resource.data.sections is map
+        && request.resource.data.sections.keys().hasOnly([
+          'rooms', 'checkIns', 'bookings', 'housekeeping', 'counter',
+          'orders', 'menu', 'accounts', 'employees', 'dutiesRoster',
+          'attendance', 'feedback', 'userManagement', 'taxRates'
+        ])
+        && request.resource.data.sections.keys().hasAll([
+          'rooms', 'checkIns', 'bookings', 'housekeeping', 'counter',
+          'orders', 'menu', 'accounts', 'employees', 'dutiesRoster',
+          'attendance', 'feedback', 'userManagement', 'taxRates'
+        ])
+        && request.resource.data.sections.rooms is bool
+        && request.resource.data.sections.checkIns is bool
+        && request.resource.data.sections.bookings is bool
+        && request.resource.data.sections.housekeeping is bool
+        && request.resource.data.sections.counter is bool
+        && request.resource.data.sections.orders is bool
+        && request.resource.data.sections.menu is bool
+        && request.resource.data.sections.accounts is bool
+        && request.resource.data.sections.employees is bool
+        && request.resource.data.sections.dutiesRoster is bool
+        && request.resource.data.sections.attendance is bool
+        && request.resource.data.sections.feedback is bool
+        && request.resource.data.sections.userManagement is bool
+        && request.resource.data.sections.taxRates is bool
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
+    match /emailNotificationEvents/{eventId} {
+      allow read, write: if false;
+    }
+
     // Guest feedback — anyone can submit; only staff can read/manage
     match /feedback/{feedbackId} {
       allow create: if request.resource.data.keys().hasAll([
@@ -187,7 +230,9 @@ service cloud.firestore {
 
     // Rest of the app data — signed-in staff for now
     match /{document=**} {
-      allow read, write: if signedIn();
+      allow read, write: if signedIn()
+        && document != 'systemSettings/emailNotifications'
+        && !document.matches('emailNotificationEvents/.*');
     }
   }
 }

@@ -16,6 +16,13 @@ import {
   updateCurrentUserEmail,
   updateCurrentUserPassword,
 } from "../services/userManagement";
+import {
+  EMAIL_ALERT_SECTIONS,
+  defaultEmailAlertSettings,
+  saveEmailAlertSettings,
+  subscribeEmailAlertSettings,
+  type EmailAlertSectionId,
+} from "../services/emailNotifications";
 
 function mapAccountError(err: unknown) {
   const code =
@@ -76,9 +83,31 @@ export function SettingsPage() {
   const [taxError, setTaxError] = useState<string | null>(null);
   const [deletingTaxId, setDeletingTaxId] = useState<string | null>(null);
 
+  const [emailAlertSettings, setEmailAlertSettings] = useState(
+    defaultEmailAlertSettings,
+  );
+  const [emailAlertsLoading, setEmailAlertsLoading] = useState(true);
+  const [emailAlertsSaving, setEmailAlertsSaving] = useState(false);
+  const [emailAlertsError, setEmailAlertsError] = useState<string | null>(null);
+
   useEffect(() => {
     return subscribeTaxRates(setTaxRates);
   }, []);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    return subscribeEmailAlertSettings(
+      (settings) => {
+        setEmailAlertSettings(settings);
+        setEmailAlertsLoading(false);
+        setEmailAlertsError(null);
+      },
+      (err) => {
+        setEmailAlertsLoading(false);
+        setEmailAlertsError(err.message || "Could not load email alert settings.");
+      },
+    );
+  }, [isAdmin]);
 
   async function submitEmail(e: FormEvent) {
     e.preventDefault();
@@ -156,11 +185,35 @@ export function SettingsPage() {
     }
   }
 
+  async function submitEmailAlertSettings(e: FormEvent) {
+    e.preventDefault();
+    setEmailAlertsError(null);
+    setEmailAlertsSaving(true);
+    try {
+      await saveEmailAlertSettings(emailAlertSettings);
+      toastSuccess("Email alerts saved", "Activity alerts use the selected sections.");
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not save email alert settings.";
+      setEmailAlertsError(message);
+      toastError("Email alerts not saved", message);
+    } finally {
+      setEmailAlertsSaving(false);
+    }
+  }
+
+  function setEmailSectionEnabled(section: EmailAlertSectionId, enabled: boolean) {
+    setEmailAlertSettings((current) => ({
+      ...current,
+      sections: { ...current.sections, [section]: enabled },
+    }));
+  }
+
   return (
     <div>
       <PageHeader
         title={t.pages.settingsTitle}
-        subtitle="Account security, appearance, language, and sales tax."
+        subtitle="Account security, appearance, email alerts, language, and sales tax."
       />
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -216,6 +269,89 @@ export function SettingsPage() {
             </div>
           </dl>
         </Card>
+
+        {isAdmin ? (
+          <Card className="lg:col-span-2">
+            <CardHeader title="Email activity alerts" />
+            <p className="mb-4 text-sm text-muted">
+              Send a brief email when records are created, updated, or deleted in
+              selected sections. Guest check-in confirmations are unchanged.
+              Dashboard, reports, invoices, and QR cards have no separate record
+              source; related changes are covered by their source section.
+            </p>
+            <form className="space-y-4" onSubmit={(e) => void submitEmailAlertSettings(e)}>
+              {emailAlertsError ? (
+                <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">
+                  {emailAlertsError}
+                </p>
+              ) : null}
+              <Field label="Alert recipient email">
+                <Input
+                  type="email"
+                  autoComplete="email"
+                  required={emailAlertSettings.enabled}
+                  value={emailAlertSettings.recipientEmail}
+                  onChange={(e) =>
+                    setEmailAlertSettings((current) => ({
+                      ...current,
+                      recipientEmail: e.target.value,
+                    }))
+                  }
+                  placeholder="alerts@example.com"
+                />
+              </Field>
+              <label className="flex items-center justify-between gap-4 rounded-xl border border-app px-4 py-3">
+                <span>
+                  <span className="block text-sm font-semibold">Enable email alerts</span>
+                  <span className="block text-xs text-muted">
+                    Turn all selected activity emails on or off.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-[var(--text)]"
+                  checked={emailAlertSettings.enabled}
+                  onChange={(e) =>
+                    setEmailAlertSettings((current) => ({
+                      ...current,
+                      enabled: e.target.checked,
+                    }))
+                  }
+                  aria-label="Enable email alerts"
+                />
+              </label>
+              <div>
+                <h3 className="mb-2 text-sm font-semibold">Email alerts by section</h3>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {EMAIL_ALERT_SECTIONS.map((section) => (
+                    <label
+                      key={section.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-app px-3 py-2.5 text-sm"
+                    >
+                      <span>{section.label}</span>
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-[var(--text)]"
+                        checked={emailAlertSettings.sections[section.id]}
+                        onChange={(e) =>
+                          setEmailSectionEnabled(section.id, e.target.checked)
+                        }
+                        aria-label={`Email alerts for ${section.label}`}
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <Button type="submit" disabled={emailAlertsLoading || emailAlertsSaving}>
+                {emailAlertsLoading
+                  ? "Loading…"
+                  : emailAlertsSaving
+                    ? "Saving…"
+                    : "Save email alert settings"}
+              </Button>
+            </form>
+          </Card>
+        ) : null}
 
         <Card className="lg:col-span-2">
           <CardHeader title="Sales tax / GST" />
