@@ -5,10 +5,10 @@ import { paymentPlanLabel, paymentStatusLabel } from "../../lib/paymentDisplay";
 import { formatRs } from "../../lib/utils";
 
 /** Ink-friendly palette — white paper, black text, thin gray rules only. */
-const INK = "#1a1a1a";
-const MUTED = "#555555";
-const LINE = "#cccccc";
-const RULE = "#1a1a1a";
+const INK = "#000000";
+const MUTED = "#222222";
+const LINE = "#666666";
+const RULE = "#000000";
 const PAPER = "#ffffff";
 
 function fmtDate(iso: string) {
@@ -62,6 +62,7 @@ export const GuestInvoiceDocument = forwardRef<
         background: PAPER,
         color: INK,
         fontFamily: "Arial, Helvetica, sans-serif",
+        fontWeight: 500,
         border: `1px solid ${RULE}`,
         boxSizing: "border-box",
       }}
@@ -126,11 +127,17 @@ export const GuestInvoiceDocument = forwardRef<
                 Issued {fmtDate(invoice.issuedAt)}
               </p>
             </div>
-            <p style={{ margin: "10px 0 0", fontSize: 12, color: MUTED }}>
+            <p
+              data-print-hide
+              style={{ margin: "10px 0 0", fontSize: 12, color: MUTED }}
+            >
               Status: <strong style={{ color: INK }}>{statusLabel}</strong>
             </p>
             {invoice.paymentMethod ? (
-              <p style={{ margin: "4px 0 0", fontSize: 12, color: MUTED }}>
+              <p
+                data-print-hide
+                style={{ margin: "4px 0 0", fontSize: 12, color: MUTED }}
+              >
                 Payment: <strong style={{ color: INK }}>{invoice.paymentMethod}</strong>
               </p>
             ) : null}
@@ -180,6 +187,7 @@ export const GuestInvoiceDocument = forwardRef<
         </div>
 
         <p
+          data-print-hide
           style={{
             margin: "0 0 14px",
             fontSize: 11,
@@ -197,7 +205,7 @@ export const GuestInvoiceDocument = forwardRef<
           style={{
             width: "100%",
             borderCollapse: "collapse",
-            fontSize: 13,
+            fontSize: 14,
           }}
         >
           <thead>
@@ -212,7 +220,10 @@ export const GuestInvoiceDocument = forwardRef<
             {showRoom ? (
               <>
                 <tr>
-                  <td style={tdLeft}>
+                  <td
+                    style={tdLeft}
+                    data-print-summary={`Room ${invoice.roomNumber} — ${invoice.nights} night${invoice.nights === 1 ? "" : "s"}`}
+                  >
                     Room {invoice.roomNumber} — accommodation
                     <span style={{ display: "block", fontSize: 11, color: MUTED, marginTop: 2 }}>
                       {invoice.nights} night{invoice.nights === 1 ? "" : "s"} @{" "}
@@ -230,7 +241,10 @@ export const GuestInvoiceDocument = forwardRef<
                 </tr>
                 {invoice.taxAmount > 0 && !showFood ? (
                   <tr>
-                    <td style={tdLeft}>
+                    <td
+                      style={tdLeft}
+                      data-print-summary={`${invoice.taxLabel || "GST"} (${invoice.taxPercent}%)`}
+                    >
                       {invoice.taxLabel || "GST"}
                       <span style={{ display: "block", fontSize: 11, color: MUTED, marginTop: 2 }}>
                         {invoice.taxPercent}% sales tax
@@ -245,7 +259,10 @@ export const GuestInvoiceDocument = forwardRef<
                 ) : null}
                 {invoice.discountPercent > 0 && invoice.discountAmount > 0 ? (
                   <tr>
-                    <td style={tdLeft}>
+                    <td
+                      style={tdLeft}
+                      data-print-summary={`Discount · ${invoice.discountPercent}%`}
+                    >
                       Discount
                       <span style={{ display: "block", fontSize: 11, color: MUTED, marginTop: 2 }}>
                         {invoice.discountPercent}% off room (after GST) ·{" "}
@@ -274,7 +291,11 @@ export const GuestInvoiceDocument = forwardRef<
             {showFood
               ? invoice.foodLines.map((line, i) => (
                   <tr key={`${line.orderToken}-${i}`}>
-                    <td style={tdLeft}>
+                    <td
+                      style={tdLeft}
+                      data-print-summary={line.name}
+                      data-print-food
+                    >
                       {line.name}
                       <span style={{ display: "block", fontSize: 11, color: MUTED, marginTop: 2 }}>
                         {line.orderToken} · {line.paymentStatus === "paid" ? "Paid" : "Due"}
@@ -288,7 +309,10 @@ export const GuestInvoiceDocument = forwardRef<
               : null}
             {!showRoom && showFood && invoice.taxAmount > 0 ? (
               <tr>
-                <td style={tdLeft}>
+                <td
+                  style={tdLeft}
+                  data-print-summary={`${invoice.taxLabel || "GST"} (${invoice.taxPercent}%)`}
+                >
                   {invoice.taxLabel || "GST"}
                   <span style={{ display: "block", fontSize: 11, color: MUTED, marginTop: 2 }}>
                     {invoice.taxPercent}% sales tax on food
@@ -391,6 +415,7 @@ export const GuestInvoiceDocument = forwardRef<
 
         {/* Footer */}
         <div
+          data-print-hide
           style={{
             marginTop: 56,
             paddingTop: 28,
@@ -437,6 +462,7 @@ export const GuestInvoiceDocument = forwardRef<
 
         {/* Signature lines for printed copies */}
         <div
+          data-print-hide
           style={{
             marginTop: 48,
             display: "grid",
@@ -543,7 +569,7 @@ const thLeft: CSSProperties = {
   padding: "10px 6px",
   borderBottom: `1px solid ${RULE}`,
   borderTop: `1px solid ${RULE}`,
-  fontSize: 10,
+  fontSize: 11,
   letterSpacing: "0.12em",
   textTransform: "uppercase",
   color: MUTED,
@@ -568,14 +594,14 @@ const totalRow: CSSProperties = {
   justifyContent: "space-between",
   alignItems: "center",
   padding: "5px 0",
-  fontSize: 13,
+  fontSize: 14,
   color: INK,
   background: PAPER,
 };
 
 const footerTitle: CSSProperties = {
   margin: 0,
-  fontSize: 10,
+  fontSize: 11,
   fontWeight: 700,
   letterSpacing: "0.12em",
   textTransform: "uppercase",
@@ -584,7 +610,7 @@ const footerTitle: CSSProperties = {
 
 const footerBody: CSSProperties = {
   margin: "8px 0 0",
-  fontSize: 11,
+  fontSize: 12,
   color: MUTED,
   lineHeight: 1.5,
 };

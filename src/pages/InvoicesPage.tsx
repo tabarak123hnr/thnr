@@ -247,7 +247,7 @@ export function InvoicesPage() {
     } catch (err) {
       toastError(
         "Print failed",
-        err instanceof Error ? err.message : "Allow pop-ups and try again.",
+        err instanceof Error ? err.message : "Could not open the print dialog.",
       );
     } finally {
       setBusy(null);
@@ -492,7 +492,7 @@ export function InvoicesPage() {
               disabled={busy !== null}
               onClick={() => void onPrint()}
             >
-              {busy === "print" ? "Opening…" : "Print"}
+              {busy === "print" ? "Printing…" : "Print"}
             </Button>
             <Button
               variant="gold"

@@ -12,9 +12,9 @@
     "preview": "vite preview",
     "seed:admin": "node scripts/seed-admin.mjs",
     "deploy:rules": "firebase deploy --only firestore:rules",
-    "deploy:email": "npm --prefix functions install && firebase deploy --only functions:api",
+    "deploy:email": "npm --prefix functions install && firebase deploy --only firestore:rules,functions:api,functions:sendEmailActivityAlerts",
     "deploy:hosting": "npm run build && firebase deploy --only hosting",
-    "deploy:app": "npm run build && npm --prefix functions install && firebase deploy --only hosting,functions:api"
+    "deploy:app": "npm run build && npm --prefix functions install && firebase deploy --only hosting,firestore:rules,functions:api,functions:sendEmailActivityAlerts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
