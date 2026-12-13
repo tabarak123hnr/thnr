@@ -1,4 +1,4 @@
-import { Eye, IdCard, ImagePlus, Lock, LogOut, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { Eye, FileImage, IdCard, ImagePlus, Lock, LogOut, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Badge } from "../components/ui/Badge";
@@ -11,13 +11,12 @@ import { useApp } from "../context/app-context";
 import { useAuth } from "../context/auth-context";
 import { useToast } from "../context/toast-context";
 import { calcCheckoutBill, calcRoomBill, clampDiscountPercent, taxOptionsFromStay } from "../lib/billing";
-import { uploadImageToCloudinary } from "../lib/cloudinary";
+import { uploadImageToCloudinary, uploadImagesToCloudinary } from "../lib/cloudinary";
 import {
   isGuestEmailConfigured,
   sendGuestCheckInEmail,
 } from "../lib/guestEmail";
 import {
-  isStayBillingUnset,
   paymentBadge,
   paymentPlanLabel,
   paymentSplitLine,
@@ -166,6 +165,15 @@ type CompanionForm = {
   cnic: string;
   phone: string;
   relation: string;
+  photoFile: File | null;
+  photoPreview: string | null;
+  photoUrl: string | null;
+  cnicFrontFile: File | null;
+  cnicFrontPreview: string | null;
+  cnicFrontImageUrl: string | null;
+  cnicBackFile: File | null;
+  cnicBackPreview: string | null;
+  cnicBackImageUrl: string | null;
 };
 
 const emptyCompanion = (): CompanionForm => ({
@@ -173,6 +181,15 @@ const emptyCompanion = (): CompanionForm => ({
   cnic: "",
   phone: "",
   relation: "",
+  photoFile: null,
+  photoPreview: null,
+  photoUrl: null,
+  cnicFrontFile: null,
+  cnicFrontPreview: null,
+  cnicFrontImageUrl: null,
+  cnicBackFile: null,
+  cnicBackPreview: null,
+  cnicBackImageUrl: null,
 });
 
 function emptyForm() {
@@ -356,6 +373,8 @@ export function CheckInPage() {
   const navigate = useNavigate();
   const cnicFrontRef = useRef<HTMLInputElement>(null);
   const cnicBackRef = useRef<HTMLInputElement>(null);
+  const guestPhotoRef = useRef<HTMLInputElement>(null);
+  const additionalDocsRef = useRef<HTMLInputElement>(null);
 
   const staffDisplayName =
     profile?.name || user?.displayName || user?.email?.split("@")[0] || "";
@@ -378,17 +397,22 @@ export function CheckInPage() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [verifyingPassword, setVerifyingPassword] = useState(false);
   const [checkingOutId, setCheckingOutId] = useState<string | null>(null);
-  const [checkoutPaymentPaid, setCheckoutPaymentPaid] = useState(true);
   const [checkedOutBy, setCheckedOutBy] = useState("");
 
   const [form, setForm] = useState(emptyForm);
   const [companions, setCompanions] = useState<CompanionForm[]>([]);
   const [cnicFrontFile, setCnicFrontFile] = useState<File | null>(null);
   const [cnicBackFile, setCnicBackFile] = useState<File | null>(null);
+  const [guestPhotoFile, setGuestPhotoFile] = useState<File | null>(null);
+  const [guestPhotoPreview, setGuestPhotoPreview] = useState<string | null>(null);
+  const [existingGuestPhotoUrl, setExistingGuestPhotoUrl] = useState<string | null>(null);
   const [cnicFrontPreview, setCnicFrontPreview] = useState<string | null>(null);
   const [cnicBackPreview, setCnicBackPreview] = useState<string | null>(null);
   const [existingCnicFrontUrl, setExistingCnicFrontUrl] = useState<string | null>(null);
   const [existingCnicBackUrl, setExistingCnicBackUrl] = useState<string | null>(null);
+  const [additionalDocFiles, setAdditionalDocFiles] = useState<File[]>([]);
+  const [additionalDocPreviews, setAdditionalDocPreviews] = useState<string[]>([]);
+  const [existingAdditionalDocUrls, setExistingAdditionalDocUrls] = useState<string[]>([]);
   const [nightlyRate, setNightlyRate] = useState(0);
   const [extraCharges, setExtraCharges] = useState(0);
   const [discountPercent, setDiscountPercent] = useState("");
@@ -397,11 +421,6 @@ export function CheckInPage() {
   const [customTaxPercent, setCustomTaxPercent] = useState("");
   const [taxAppliesToRoom, setTaxAppliesToRoom] = useState(true);
   const [formPaymentMethod, setFormPaymentMethod] = useState<PaymentMethod | "">("");
-  const [checkoutDiscountPercent, setCheckoutDiscountPercent] = useState("");
-  const [checkoutTaxSelect, setCheckoutTaxSelect] = useState("none");
-  const [checkoutCustomTaxPercent, setCheckoutCustomTaxPercent] = useState("");
-  const [checkoutTaxAppliesToRoom, setCheckoutTaxAppliesToRoom] = useState(true);
-  const [checkoutPaymentMethod, setCheckoutPaymentMethod] = useState<PaymentMethod | "">("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -424,8 +443,10 @@ export function CheckInPage() {
     return () => {
       if (cnicFrontPreview) URL.revokeObjectURL(cnicFrontPreview);
       if (cnicBackPreview) URL.revokeObjectURL(cnicBackPreview);
+      if (guestPhotoPreview) URL.revokeObjectURL(guestPhotoPreview);
+      for (const url of additionalDocPreviews) URL.revokeObjectURL(url);
     };
-  }, [cnicFrontPreview, cnicBackPreview]);
+  }, [cnicFrontPreview, cnicBackPreview, guestPhotoPreview, additionalDocPreviews]);
 
   const availableRooms = useMemo(
     () =>
@@ -534,12 +555,20 @@ export function CheckInPage() {
   function resetMedia() {
     if (cnicFrontPreview) URL.revokeObjectURL(cnicFrontPreview);
     if (cnicBackPreview) URL.revokeObjectURL(cnicBackPreview);
+    if (guestPhotoPreview) URL.revokeObjectURL(guestPhotoPreview);
+    for (const url of additionalDocPreviews) URL.revokeObjectURL(url);
     setCnicFrontFile(null);
     setCnicBackFile(null);
+    setGuestPhotoFile(null);
+    setGuestPhotoPreview(null);
     setCnicFrontPreview(null);
     setCnicBackPreview(null);
+    setExistingGuestPhotoUrl(null);
     setExistingCnicFrontUrl(null);
     setExistingCnicBackUrl(null);
+    setAdditionalDocFiles([]);
+    setAdditionalDocPreviews([]);
+    setExistingAdditionalDocUrls([]);
   }
 
   function openCreate() {
@@ -648,6 +677,15 @@ export function CheckInPage() {
         cnic: c.cnic || "",
         phone: c.phone || "",
         relation: c.relation || "",
+        photoFile: null,
+        photoPreview: null,
+        photoUrl: c.photoUrl || null,
+        cnicFrontFile: null,
+        cnicFrontPreview: null,
+        cnicFrontImageUrl: c.cnicFrontImageUrl || null,
+        cnicBackFile: null,
+        cnicBackPreview: null,
+        cnicBackImageUrl: c.cnicBackImageUrl || null,
       })),
     );
     setNightlyRate(row.nightlyRate || rooms.find((r) => r.id === row.roomId)?.rate || 0);
@@ -667,6 +705,10 @@ export function CheckInPage() {
     setFormPaymentMethod(row.checkInPaymentMethod ?? "");
     setExistingCnicFrontUrl(row.cnicFrontImageUrl || row.cnicImageUrl);
     setExistingCnicBackUrl(row.cnicBackImageUrl);
+    setExistingGuestPhotoUrl(row.guestPhotoUrl);
+    setAdditionalDocFiles([]);
+    setAdditionalDocPreviews([]);
+    setExistingAdditionalDocUrls(row.additionalDocumentUrls ?? []);
     setFormError(null);
     setEditingId(row.id);
     setLockedRoomId(row.roomId);
@@ -688,14 +730,6 @@ export function CheckInPage() {
     setSecureAction("checkout");
     setAdminPassword("");
     setPasswordError(null);
-    setCheckoutPaymentPaid(
-      resolveBalanceDue(row) <= 0 || row.paymentStatus === "paid",
-    );
-    setCheckoutDiscountPercent("");
-    setCheckoutTaxSelect("none");
-    setCheckoutCustomTaxPercent("");
-    setCheckoutTaxAppliesToRoom(true);
-    setCheckoutPaymentMethod("");
     setCheckedOutBy(staffDisplayName);
     setPasswordModal(true);
   }
@@ -710,59 +744,21 @@ export function CheckInPage() {
     setPasswordModal(true);
   }
 
-  const needsCheckoutBilling = useMemo(() => {
-    if (!pendingEdit || secureAction !== "checkout") return false;
-    if (!isStayBillingUnset(pendingEdit)) return false;
-    return resolveBalanceDue(pendingEdit) > 0;
-  }, [pendingEdit, secureAction]);
-
   const checkoutPreview = useMemo(() => {
     if (!pendingEdit || secureAction !== "checkout") return null;
-    const checkoutTax = needsCheckoutBilling
-      ? resolveTaxFromSelect(
-          checkoutTaxSelect,
-          checkoutCustomTaxPercent,
-          taxRates,
-          checkoutTaxAppliesToRoom,
-        )
-      : null;
-    const discount = needsCheckoutBilling
-      ? clampDiscountPercent(checkoutDiscountPercent)
-      : pendingEdit.discountPercent || 0;
-    const taxOpts = needsCheckoutBilling
-      ? {
-          taxPercent: checkoutTax!.taxPercent,
-          taxAppliesToRoom: checkoutTax!.taxAppliesToRoom,
-          taxAppliesToFood: checkoutTax!.taxAppliesToFood,
-        }
-      : taxOptionsFromStay(pendingEdit);
     return calcCheckoutBill(
       pendingEdit.nightlyRate,
       pendingEdit.checkInAt,
       pendingEdit.plannedCheckOutAt || pendingEdit.checkOutAt,
       new Date().toISOString(),
       pendingEdit.extraCharges || 0,
-      discount,
-      taxOpts,
+      pendingEdit.discountPercent || 0,
+      taxOptionsFromStay(pendingEdit),
     );
   }, [
     pendingEdit,
     secureAction,
-    needsCheckoutBilling,
-    checkoutDiscountPercent,
-    checkoutTaxSelect,
-    checkoutCustomTaxPercent,
-    checkoutTaxAppliesToRoom,
-    taxRates,
   ]);
-
-  const checkoutBalanceDue = useMemo(() => {
-    if (!pendingEdit || secureAction !== "checkout") return 0;
-    return Math.max(
-      0,
-      (checkoutPreview?.totalBill ?? pendingEdit.totalBill) - resolveAmountPaid(pendingEdit),
-    );
-  }, [pendingEdit, secureAction, checkoutPreview]);
 
   function closePasswordModal() {
     if (verifyingPassword || checkingOutId) return;
@@ -783,26 +779,6 @@ export function CheckInPage() {
         setPasswordError("Enter who is checking the guest out.");
         return;
       }
-      const balanceNow = Math.max(
-        0,
-        (checkoutPreview?.totalBill ?? pendingEdit.totalBill) -
-          resolveAmountPaid(pendingEdit),
-      );
-      const billSettled =
-        balanceNow <= 0 ||
-        pendingEdit.paymentStatus === "paid" ||
-        checkoutPaymentPaid;
-      if (!billSettled) {
-        setPasswordError(
-          `Cannot check out — ${formatRs(balanceNow, t.common.rs)} still due. Confirm “Remaining balance paid” after collecting payment.`,
-        );
-        return;
-      }
-      if (balanceNow > 0 && checkoutPaymentPaid && !checkoutPaymentMethod) {
-        setPasswordError("Select how the guest paid (cash, card, or online).");
-        return;
-      }
-
     }
 
     setVerifyingPassword(true);
@@ -849,38 +825,11 @@ export function CheckInPage() {
       const nowIso = new Date().toISOString();
       setCheckingOutId(row.id);
       try {
-        const checkoutTax = needsCheckoutBilling
-          ? resolveTaxFromSelect(
-              checkoutTaxSelect,
-              checkoutCustomTaxPercent,
-              taxRates,
-              checkoutTaxAppliesToRoom,
-            )
-          : null;
-        const balanceAtCheckout = Math.max(
-          0,
-          (checkoutPreview?.totalBill ?? row.totalBill) - resolveAmountPaid(row),
-        );
         const result = await checkoutGuest(row.id, {
           mode: "manual",
           at: nowIso,
           checkedOutBy: checkedOutBy.trim(),
           paymentReceived: true,
-          ...(needsCheckoutBilling && checkoutTax
-            ? {
-                billing: {
-                  discountPercent: clampDiscountPercent(checkoutDiscountPercent),
-                  taxRateId: checkoutTax.taxRateId,
-                  taxLabel: checkoutTax.taxLabel,
-                  taxPercent: checkoutTax.taxPercent,
-                  taxAppliesToRoom: checkoutTax.taxAppliesToRoom,
-                  taxAppliesToFood: checkoutTax.taxAppliesToFood,
-                },
-                checkoutPaymentMethod: checkoutPaymentMethod || null,
-              }
-            : balanceAtCheckout > 0 && checkoutPaymentMethod
-              ? { checkoutPaymentMethod: checkoutPaymentMethod }
-              : {}),
         });
         setPasswordModal(false);
         setPendingEdit(null);
@@ -920,6 +869,62 @@ export function CheckInPage() {
       setCnicBackFile(file);
       setCnicBackPreview(file ? URL.createObjectURL(file) : null);
     }
+  }
+
+  function onPickGuestPhoto(file: File | null) {
+    if (guestPhotoPreview) URL.revokeObjectURL(guestPhotoPreview);
+    setGuestPhotoFile(file);
+    setGuestPhotoPreview(file ? URL.createObjectURL(file) : null);
+  }
+
+  function onPickAdditionalDocs(files: FileList | null) {
+    if (!files?.length) return;
+    const nextFiles: File[] = [];
+    const nextPreviews: string[] = [];
+    for (const file of Array.from(files)) {
+      if (!file.type.startsWith("image/")) continue;
+      nextFiles.push(file);
+      nextPreviews.push(URL.createObjectURL(file));
+    }
+    if (!nextFiles.length) return;
+    setAdditionalDocFiles((prev) => [...prev, ...nextFiles]);
+    setAdditionalDocPreviews((prev) => [...prev, ...nextPreviews]);
+  }
+
+  function removeNewAdditionalDoc(index: number) {
+    setAdditionalDocPreviews((prev) => {
+      const url = prev[index];
+      if (url) URL.revokeObjectURL(url);
+      return prev.filter((_, i) => i !== index);
+    });
+    setAdditionalDocFiles((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  function removeExistingAdditionalDoc(index: number) {
+    setExistingAdditionalDocUrls((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  function onPickCompanionImage(
+    index: number,
+    field: "photo" | "cnicFront" | "cnicBack",
+    file: File | null,
+  ) {
+    setCompanions((prev) =>
+      prev.map((companion, currentIndex) => {
+        if (currentIndex !== index) return companion;
+        const previewKey = `${field}Preview` as "photoPreview" | "cnicFrontPreview" | "cnicBackPreview";
+        const fileKey = `${field}File` as "photoFile" | "cnicFrontFile" | "cnicBackFile";
+        const urlKey =
+          field === "photo" ? "photoUrl" : field === "cnicFront" ? "cnicFrontImageUrl" : "cnicBackImageUrl";
+        if (companion[previewKey]) URL.revokeObjectURL(companion[previewKey]);
+        return {
+          ...companion,
+          [fileKey]: file,
+          [previewKey]: file ? URL.createObjectURL(file) : null,
+          ...(file ? {} : { [urlKey]: null }),
+        };
+      }),
+    );
   }
 
   function addCompanion() {
@@ -1005,6 +1010,10 @@ export function CheckInPage() {
     try {
       let cnicFrontUrl: string | null | undefined = existingCnicFrontUrl;
       let cnicBackUrl: string | null | undefined = existingCnicBackUrl;
+      let guestPhotoUrl: string | null | undefined = existingGuestPhotoUrl;
+      if (guestPhotoFile) {
+        guestPhotoUrl = await uploadImageToCloudinary(guestPhotoFile, "tabarak/checkins");
+      }
       if (cnicFrontFile) {
         cnicFrontUrl = await uploadImageToCloudinary(cnicFrontFile, "tabarak/checkins");
       }
@@ -1012,14 +1021,39 @@ export function CheckInPage() {
         cnicBackUrl = await uploadImageToCloudinary(cnicBackFile, "tabarak/checkins");
       }
 
+      const uploadedAdditionalDocs =
+        additionalDocFiles.length > 0
+          ? await uploadImagesToCloudinary(additionalDocFiles, "tabarak/checkins/documents")
+          : [];
+      const additionalDocumentUrls = [
+        ...existingAdditionalDocUrls,
+        ...uploadedAdditionalDocs,
+      ];
+
       const companionPayload: CheckInCompanion[] =
         adults + children > 1
-          ? companions.map((c) => ({
-              name: c.name,
-              cnic: c.cnic || undefined,
-              phone: c.phone || undefined,
-              relation: c.relation || undefined,
-            }))
+          ? await Promise.all(
+              companions.map(async (c) => {
+                const photoUrl = c.photoFile
+                  ? await uploadImageToCloudinary(c.photoFile, "tabarak/checkins/family")
+                  : c.photoUrl || undefined;
+                const cnicFrontImageUrl = c.cnicFrontFile
+                  ? await uploadImageToCloudinary(c.cnicFrontFile, "tabarak/checkins/family")
+                  : c.cnicFrontImageUrl || undefined;
+                const cnicBackImageUrl = c.cnicBackFile
+                  ? await uploadImageToCloudinary(c.cnicBackFile, "tabarak/checkins/family")
+                  : c.cnicBackImageUrl || undefined;
+                return {
+                  name: c.name,
+                  cnic: c.cnic || undefined,
+                  phone: c.phone || undefined,
+                  relation: c.relation || undefined,
+                  photoUrl,
+                  cnicFrontImageUrl,
+                  cnicBackImageUrl,
+                };
+              }),
+            )
           : [];
 
       const paidNow =
@@ -1053,6 +1087,8 @@ export function CheckInPage() {
           cnicFrontImageUrl: cnicFrontUrl ?? null,
           cnicBackImageUrl: cnicBackUrl ?? null,
           cnicImageUrl: cnicFrontUrl ?? null,
+          guestPhotoUrl: guestPhotoUrl ?? null,
+          additionalDocumentUrls,
           paymentTiming: form.paymentTiming,
           amountPaidAtCheckIn: paidNow,
           taxRateId: liveBill.taxRateId,
@@ -1082,6 +1118,8 @@ export function CheckInPage() {
           cnicImageUrl: cnicFrontUrl ?? null,
           cnicFrontImageUrl: cnicFrontUrl ?? null,
           cnicBackImageUrl: cnicBackUrl ?? null,
+          guestPhotoUrl: guestPhotoUrl ?? null,
+          additionalDocumentUrls,
           notes: form.notes,
           checkedInBy: form.checkedInBy,
           vehicleColor: form.vehicleColor,
@@ -1506,6 +1544,30 @@ export function CheckInPage() {
                 ) : null}
               </div>
             ) : null}
+            {viewRow.additionalDocumentUrls?.length ? (
+              <div>
+                <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+                  Additional documents
+                </p>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  {viewRow.additionalDocumentUrls.map((url, index) => (
+                    <a
+                      key={`view-doc-${index}`}
+                      href={url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-block"
+                    >
+                      <img
+                        src={url}
+                        alt={`Document ${index + 1}`}
+                        className="h-28 w-full rounded-xl border border-app object-cover"
+                      />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </Modal>
@@ -1545,12 +1607,7 @@ export function CheckInPage() {
               }
               disabled={
                 verifyingPassword ||
-                Boolean(checkingOutId) ||
-                (secureAction === "checkout" &&
-                  pendingEdit != null &&
-                  checkoutBalanceDue > 0 &&
-                  (!checkoutPaymentPaid ||
-                    (checkoutPaymentPaid && !checkoutPaymentMethod)))
+                Boolean(checkingOutId)
               }
             >
               {verifyingPassword || checkingOutId
@@ -1580,68 +1637,9 @@ export function CheckInPage() {
               <p className="font-bold">
                 Room {pendingEdit.roomNumber} · {pendingEdit.guestName}
               </p>
-              {checkoutPreview.early ? (
-                <p className="mt-1 text-muted">
-                  Early leave — bill adjusts from{" "}
-                  <span className="font-semibold text-app">
-                    {checkoutPreview.plannedNights} night(s) (
-                    {formatRs(checkoutPreview.plannedTotal, t.common.rs)})
-                  </span>{" "}
-                  to{" "}
-                  <span className="font-semibold text-[var(--accent)]">
-                    {checkoutPreview.nights} night(s) (
-                    {formatRs(checkoutPreview.totalBill, t.common.rs)})
-                  </span>
-                  .
-                </p>
-              ) : (
-                <p className="mt-1 text-muted">
-                  Bill:{" "}
-                  <span className="font-semibold text-[var(--accent)]">
-                    {checkoutPreview.nights} night(s) ·{" "}
-                    {formatRs(checkoutPreview.totalBill, t.common.rs)}
-                  </span>
-                </p>
-              )}
-              {checkoutPreview.discountPercent > 0 ? (
-                <p className="mt-1 text-xs text-muted">
-                  Room discount {checkoutPreview.discountPercent}% (
-                  −{formatRs(checkoutPreview.discountAmount, t.common.rs)}) is
-                  included.
-                </p>
-              ) : null}
-              {checkoutPreview.taxAmount > 0 ? (
-                <p className="mt-1 text-xs text-muted">
-                  GST {checkoutPreview.taxPercent}% (
-                  {formatRs(checkoutPreview.taxAmount, t.common.rs)}) is included.
-                </p>
-              ) : null}
-              <p className="mt-2 text-xs text-muted">
-                Room will become available and marked dirty for housekeeping.
+              <p className="mt-2 text-sm text-muted">
+                This will check the guest out and make the room available for housekeeping.
               </p>
-              {(resolveAmountPaid(pendingEdit) > 0 || resolveBalanceDue(pendingEdit) > 0) && (
-                <div className="mt-2 space-y-0.5 border-t border-[color-mix(in_oklab,var(--accent)_25%,transparent)] pt-2 text-xs">
-                  <p className="flex justify-between gap-2">
-                    <span className="text-muted">Already paid</span>
-                    <span className="font-semibold text-app">
-                      {formatRs(resolveAmountPaid(pendingEdit), t.common.rs)}
-                    </span>
-                  </p>
-                  <p className="flex justify-between gap-2">
-                    <span className="text-muted">Balance due now</span>
-                    <span className="font-bold text-[var(--accent)]">
-                      {formatRs(
-                        Math.max(
-                          0,
-                          (checkoutPreview?.totalBill ?? pendingEdit.totalBill) -
-                            resolveAmountPaid(pendingEdit),
-                        ),
-                        t.common.rs,
-                      )}
-                    </span>
-                  </p>
-                </div>
-              )}
             </div>
           ) : (
             <div className="rounded-xl border border-app bg-app px-4 py-3 text-sm text-muted">
@@ -1660,116 +1658,6 @@ export function CheckInPage() {
                   placeholder="Staff name"
                 />
               </Field>
-              {needsCheckoutBilling ? (
-                <div className="space-y-4 rounded-xl border border-app bg-app p-4">
-                  <p className="text-sm font-bold text-app">Bill at checkout</p>
-                  <p className="text-xs text-muted">
-                    No discount or GST was set at check-in — add them now before collecting payment.
-                  </p>
-                  <Field label="Room discount (%)">
-                    <Input
-                      type="number"
-                      min={0}
-                      max={100}
-                      step="0.01"
-                      value={checkoutDiscountPercent}
-                      onChange={(e) => setCheckoutDiscountPercent(e.target.value)}
-                      placeholder="0"
-                    />
-                  </Field>
-                  <SelectField label="Sales tax / GST">
-                    <FancySelect
-                      value={checkoutTaxSelect}
-                      onChange={(value) => {
-                        setCheckoutTaxSelect(value);
-                        if (value === "none") {
-                          setCheckoutCustomTaxPercent("");
-                          setCheckoutTaxAppliesToRoom(true);
-                          return;
-                        }
-                        if (value === "custom") {
-                          setCheckoutTaxAppliesToRoom(true);
-                          return;
-                        }
-                        setCheckoutCustomTaxPercent("");
-                        setCheckoutTaxAppliesToRoom(true);
-                      }}
-                      options={[
-                        { value: "none", label: "No tax", description: "Bill without GST." },
-                        ...taxRates
-                          .filter((tr) => tr.active)
-                          .map((tr) => ({
-                            value: tr.id,
-                            label: `${tr.name} (${tr.percent}%)`,
-                            description: `${tr.percent}% sales tax`,
-                          })),
-                        {
-                          value: "custom",
-                          label: "Custom %",
-                          description: "Enter a one-off GST percentage.",
-                        },
-                      ]}
-                    />
-                  </SelectField>
-                  {checkoutTaxSelect === "custom" ? (
-                    <Field label="Custom GST %">
-                      <Input
-                        type="number"
-                        min={0}
-                        max={100}
-                        step="0.01"
-                        value={checkoutCustomTaxPercent}
-                        onChange={(e) => setCheckoutCustomTaxPercent(e.target.value)}
-                        placeholder="e.g. 18"
-                      />
-                    </Field>
-                  ) : null}
-
-                </div>
-              ) : null}
-              {checkoutBalanceDue > 0 ? (
-                <SelectField label="Payment method">
-                  <FancySelect
-                    value={checkoutPaymentMethod || ""}
-                    onChange={(value) =>
-                      setCheckoutPaymentMethod(value as PaymentMethod)
-                    }
-                    options={[
-                      {
-                        value: "",
-                        label: "Select method…",
-                        description: "Required when collecting the balance.",
-                      },
-                      ...PAYMENT_METHOD_OPTIONS,
-                    ]}
-                  />
-                </SelectField>
-              ) : null}
-              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-app bg-app px-4 py-3">
-                <input
-                  type="checkbox"
-                  className="mt-1 h-4 w-4 accent-[var(--accent)]"
-                  checked={
-                    checkoutBalanceDue <= 0 ||
-                    pendingEdit.paymentStatus === "paid" ||
-                    checkoutPaymentPaid
-                  }
-                  disabled={checkoutBalanceDue <= 0 || pendingEdit.paymentStatus === "paid"}
-                  onChange={(e) => setCheckoutPaymentPaid(e.target.checked)}
-                />
-                <span className="min-w-0 text-sm">
-                  <span className="font-bold text-app">
-                    {checkoutBalanceDue <= 0 || pendingEdit.paymentStatus === "paid"
-                      ? "Payment paid"
-                      : "Remaining balance paid (required)"}
-                  </span>
-                  <span className="mt-0.5 block text-xs text-muted">
-                    {checkoutBalanceDue <= 0 || pendingEdit.paymentStatus === "paid"
-                      ? "Bill already settled — stays marked paid."
-                      : "Guest cannot check out until the remaining bill is collected. Check this after payment."}
-                  </span>
-                </span>
-              </label>
             </>
           ) : null}
 
@@ -2114,6 +2002,35 @@ export function CheckInPage() {
                           placeholder="Spouse, child…"
                         />
                       </Field>
+                      <div className="grid gap-2 sm:col-span-4 sm:grid-cols-3">
+                        {([
+                          ["photo", "Photo", c.photoPreview || c.photoUrl],
+                          ["cnicFront", "CNIC front", c.cnicFrontPreview || c.cnicFrontImageUrl],
+                          ["cnicBack", "CNIC back", c.cnicBackPreview || c.cnicBackImageUrl],
+                        ] as const).map(([field, label, preview]) => {
+                          const inputId = `companion-${index}-${field}`;
+                          return (
+                            <div key={field}>
+                              <input
+                                id={inputId}
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => {
+                                  onPickCompanionImage(index, field, e.target.files?.[0] ?? null);
+                                  e.target.value = "";
+                                }}
+                              />
+                              <CnicUploadSlot
+                                label={`${label} (optional)`}
+                                preview={preview || null}
+                                onPick={() => document.getElementById(inputId)?.click()}
+                                onClear={() => onPickCompanionImage(index, field, null)}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
                       <div className="flex items-end">
                         <Button
                           type="button"
@@ -2142,6 +2059,16 @@ export function CheckInPage() {
               </div>
             </div>
             <input
+              ref={guestPhotoRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                onPickGuestPhoto(e.target.files?.[0] ?? null);
+                e.target.value = "";
+              }}
+            />
+            <input
               ref={cnicFrontRef}
               type="file"
               accept="image/*"
@@ -2161,7 +2088,16 @@ export function CheckInPage() {
                 e.target.value = "";
               }}
             />
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <CnicUploadSlot
+                label="Guest photo"
+                preview={guestPhotoPreview || existingGuestPhotoUrl}
+                onPick={() => guestPhotoRef.current?.click()}
+                onClear={() => {
+                  onPickGuestPhoto(null);
+                  setExistingGuestPhotoUrl(null);
+                }}
+              />
               <CnicUploadSlot
                 label="Front side"
                 preview={cnicFrontPreview || existingCnicFrontUrl}
@@ -2180,6 +2116,90 @@ export function CheckInPage() {
                   setExistingCnicBackUrl(null);
                 }}
               />
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-app p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <FileImage className="h-4 w-4 text-[var(--accent)]" />
+              <div>
+                <p className="text-sm font-bold">Additional documents (optional)</p>
+                <p className="text-xs text-muted">
+                  Upload multiple photos — passport, visa, other IDs. Stored on Cloudinary.
+                </p>
+              </div>
+            </div>
+            <input
+              ref={additionalDocsRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                onPickAdditionalDocs(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <div className="grid gap-3 sm:grid-cols-3">
+              {existingAdditionalDocUrls.map((url, index) => (
+                <div
+                  key={`existing-doc-${index}`}
+                  className="rounded-xl border border-dashed border-app bg-app p-3"
+                >
+                  <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+                    Document {index + 1}
+                  </p>
+                  <img
+                    src={url}
+                    alt={`Additional document ${index + 1}`}
+                    className="h-28 w-full rounded-lg border border-app object-cover"
+                  />
+                  <div className="mt-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => removeExistingAdditionalDoc(index)}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                </div>
+              ))}
+              {additionalDocPreviews.map((preview, index) => (
+                <div
+                  key={`new-doc-${index}`}
+                  className="rounded-xl border border-dashed border-app bg-app p-3"
+                >
+                  <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+                    New {existingAdditionalDocUrls.length + index + 1}
+                  </p>
+                  <img
+                    src={preview}
+                    alt={`New document ${index + 1}`}
+                    className="h-28 w-full rounded-lg border border-app object-cover"
+                  />
+                  <div className="mt-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => removeNewAdditionalDoc(index)}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => additionalDocsRef.current?.click()}
+                className="flex min-h-[9.5rem] w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-app bg-app px-3 py-6 text-muted transition hover:border-[var(--accent)]"
+              >
+                <ImagePlus className="h-6 w-6 opacity-50" />
+                <span className="text-xs font-semibold">Add photos</span>
+                <span className="text-[11px] opacity-70">Select one or more</span>
+              </button>
             </div>
           </div>
 

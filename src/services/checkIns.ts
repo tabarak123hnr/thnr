@@ -13,11 +13,19 @@ import {
   type Unsubscribe,
 } from "firebase/firestore";
 import { auth, db } from "../config/firebase";
-import { calcCheckoutBill, calcRoomBill, clampDiscountPercent, taxOptionsFromStay } from "../lib/billing";
+import {
+  calcCheckoutBill,
+  calcRoomBill,
+  clampDiscountPercent,
+  roundMoney,
+  taxOptionsFromStay,
+} from "../lib/billing";
 import type {
   CheckInCompanion,
   CheckInRecord,
   CheckInStatus,
+  CardPaymentDetails,
+  OnlinePaymentDetails,
   PaymentMethod,
   PaymentStatus,
   PaymentTiming,
@@ -25,9 +33,11 @@ import type {
 import { resolvePaymentSplit } from "../types/checkIn";
 
 export type {
+  CardPaymentDetails,
   CheckInCompanion,
   CheckInRecord,
   CheckInStatus,
+  OnlinePaymentDetails,
   PaymentMethod,
   PaymentStatus,
   PaymentTiming,
@@ -41,6 +51,17 @@ function parsePaymentMethod(value: unknown): PaymentMethod | null {
   return null;
 }
 
+function parsePaymentDetails(value: unknown): Record<string, string> | null {
+  if (!value || typeof value !== "object") return null;
+  const details = value as Record<string, unknown>;
+  const parsed = Object.fromEntries(
+    Object.entries(details)
+      .map(([key, item]) => [key, String(item ?? "").trim()])
+      .filter(([, item]) => item),
+  );
+  return Object.keys(parsed).length ? parsed : null;
+}
+
 function mapCheckIn(id: string, data: Record<string, unknown>): CheckInRecord {
   const companions = Array.isArray(data.companions)
     ? (data.companions as CheckInCompanion[]).map((c) => ({
@@ -48,6 +69,9 @@ function mapCheckIn(id: string, data: Record<string, unknown>): CheckInRecord {
         cnic: c.cnic ? String(c.cnic) : undefined,
         phone: c.phone ? String(c.phone) : undefined,
         relation: c.relation ? String(c.relation) : undefined,
+        photoUrl: c.photoUrl ? String(c.photoUrl) : undefined,
+        cnicFrontImageUrl: c.cnicFrontImageUrl ? String(c.cnicFrontImageUrl) : undefined,
+        cnicBackImageUrl: c.cnicBackImageUrl ? String(c.cnicBackImageUrl) : undefined,
       }))
     : [];
 
@@ -105,6 +129,7 @@ function mapCheckIn(id: string, data: Record<string, unknown>): CheckInRecord {
     checkInAt,
     checkOutAt,
     email: String(data.email ?? ""),
+    guestPhotoUrl: data.guestPhotoUrl ? String(data.guestPhotoUrl) : null,
     cnicImageUrl: data.cnicImageUrl
       ? String(data.cnicImageUrl)
       : data.cnicFrontImageUrl
@@ -116,6 +141,11 @@ function mapCheckIn(id: string, data: Record<string, unknown>): CheckInRecord {
         ? String(data.cnicImageUrl)
         : null,
     cnicBackImageUrl: data.cnicBackImageUrl ? String(data.cnicBackImageUrl) : null,
+    additionalDocumentUrls: Array.isArray(data.additionalDocumentUrls)
+      ? (data.additionalDocumentUrls as unknown[])
+          .map((u) => String(u ?? "").trim())
+          .filter(Boolean)
+      : [],
     notes: String(data.notes ?? ""),
     checkedInBy: String(data.checkedInBy ?? ""),
     vehicleColor: String(data.vehicleColor ?? ""),
@@ -130,6 +160,10 @@ function mapCheckIn(id: string, data: Record<string, unknown>): CheckInRecord {
       : split.balanceDue,
     checkInPaymentMethod: parsePaymentMethod(data.checkInPaymentMethod),
     checkoutPaymentMethod: parsePaymentMethod(data.checkoutPaymentMethod),
+    roomBillPaymentMethod: parsePaymentMethod(data.roomBillPaymentMethod),
+    roomBillCardDetails: parsePaymentDetails(data.roomBillCardDetails) as CardPaymentDetails | null,
+    roomBillOnlineDetails: parsePaymentDetails(data.roomBillOnlineDetails) as OnlinePaymentDetails | null,
+    roomBillClearedAt: data.roomBillClearedAt ? String(data.roomBillClearedAt) : null,
     nightlyRate: computed?.nightlyRate ?? nightlyRate,
     discountPercent: Number(data.discountPercent ?? computed?.discountPercent ?? discountPercent),
     discountAmount: Number(data.discountAmount ?? computed?.discountAmount ?? 0),
@@ -150,6 +184,7 @@ function mapCheckIn(id: string, data: Record<string, unknown>): CheckInRecord {
     foodTaxLabel: String(data.foodTaxLabel ?? ""),
     foodTaxRateId: data.foodTaxRateId ? String(data.foodTaxRateId) : null,
     foodBillPaymentMethod: parsePaymentMethod(data.foodBillPaymentMethod),
+    foodServiceCharge: Number(data.foodServiceCharge ?? 0) || 0,
     foodBillClearedAt: data.foodBillClearedAt ? String(data.foodBillClearedAt) : null,
     totalBill,
     checkedOutAt: data.checkedOutAt ? String(data.checkedOutAt) : null,
@@ -220,6 +255,8 @@ export async function createCheckIn(input: {
   cnicImageUrl: string | null;
   cnicFrontImageUrl?: string | null;
   cnicBackImageUrl?: string | null;
+  guestPhotoUrl?: string | null;
+  additionalDocumentUrls?: string[];
   email?: string;
   notes: string;
   checkedInBy?: string;
@@ -272,6 +309,9 @@ export async function createCheckIn(input: {
   const cnicFront =
     input.cnicFrontImageUrl ?? input.cnicImageUrl ?? null;
   const cnicBack = input.cnicBackImageUrl ?? null;
+  const additionalDocumentUrls = (input.additionalDocumentUrls ?? [])
+    .map((u) => String(u ?? "").trim())
+    .filter(Boolean);
 
   const checkInRef = await addDoc(collection(db, "checkIns"), {
     roomId: input.roomId,
@@ -288,9 +328,11 @@ export async function createCheckIn(input: {
     checkInAt: input.checkInAt,
     checkOutAt: input.checkOutAt,
     plannedCheckOutAt: input.checkOutAt,
+    guestPhotoUrl: input.guestPhotoUrl ?? null,
     cnicImageUrl: cnicFront,
     cnicFrontImageUrl: cnicFront,
     cnicBackImageUrl: cnicBack,
+    additionalDocumentUrls,
     notes: input.notes.trim(),
     checkedInBy: (input.checkedInBy ?? "").trim(),
     vehicleColor: (input.vehicleColor ?? "").trim(),
@@ -323,6 +365,7 @@ export async function createCheckIn(input: {
     foodTaxLabel: "",
     foodTaxRateId: null,
     foodBillPaymentMethod: null,
+    foodServiceCharge: 0,
     foodBillClearedAt: null,
     checkedOutAt: null,
     checkoutMode: null,
@@ -348,6 +391,7 @@ export async function createCheckIn(input: {
       cnicImageUrl: cnicFront,
       cnicFrontImageUrl: cnicFront,
       cnicBackImageUrl: cnicBack,
+      additionalDocumentUrls,
       checkInId: checkInRef.id,
       notes: input.notes.trim(),
       checkedInBy: (input.checkedInBy ?? "").trim(),
@@ -383,6 +427,8 @@ export async function updateCheckIn(
     cnicImageUrl?: string | null;
     cnicFrontImageUrl?: string | null;
     cnicBackImageUrl?: string | null;
+    guestPhotoUrl?: string | null;
+    additionalDocumentUrls?: string[];
     email?: string;
     checkedInBy?: string;
     vehicleColor?: string;
@@ -453,6 +499,7 @@ export async function updateCheckIn(
     phone: input.phone.trim(),
     email,
     cnic: input.cnic.trim(),
+    ...(input.guestPhotoUrl !== undefined ? { guestPhotoUrl: input.guestPhotoUrl } : {}),
     nationality: input.nationality.trim() || "Pakistan",
     purpose: input.purpose,
     adults: input.adults,
@@ -498,6 +545,11 @@ export async function updateCheckIn(
   if (cnicBack !== undefined) {
     patch.cnicBackImageUrl = cnicBack;
   }
+  if (input.additionalDocumentUrls !== undefined) {
+    patch.additionalDocumentUrls = input.additionalDocumentUrls
+      .map((u) => String(u ?? "").trim())
+      .filter(Boolean);
+  }
 
   if (existingData?.status === "checked_in") {
     patch.paymentTiming = split.paymentTiming;
@@ -537,6 +589,13 @@ export async function updateCheckIn(
         ? { cnicImageUrl: cnicFront, cnicFrontImageUrl: cnicFront }
         : {}),
       ...(cnicBack !== undefined ? { cnicBackImageUrl: cnicBack } : {}),
+      ...(input.additionalDocumentUrls !== undefined
+        ? {
+            additionalDocumentUrls: input.additionalDocumentUrls
+              .map((u) => String(u ?? "").trim())
+              .filter(Boolean),
+          }
+        : {}),
     },
     updatedAt: serverTimestamp(),
   });
@@ -768,6 +827,27 @@ export async function checkoutGuest(
       // Best-effort — stay is already settled
     }
 
+    // Settle miscellaneous bills billed to this stay
+    try {
+      const miscSnap = await getDocs(query(collection(db, "miscBills"), where("checkInId", "==", id)));
+      for (const mDoc of miscSnap.docs) {
+        const mData = mDoc.data();
+        if (mData.paymentStatus !== "paid") {
+          const tot = Number(mData.totalAmount) || Number(mData.subtotal) || 0;
+          await updateDoc(doc(db, "miscBills", mDoc.id), {
+            paymentStatus: "paid",
+            amountPaid: tot,
+            balanceDue: 0,
+            paymentMethod: options?.checkoutPaymentMethod || data.checkoutPaymentMethod || "cash",
+            clearedAt: actualOut,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    } catch {
+      // Best-effort
+    }
+
     return {
       nights: bill.nights,
       totalBill: bill.totalBill,
@@ -783,6 +863,112 @@ export async function checkoutGuest(
   } finally {
     checkoutLocks.delete(id);
   }
+}
+
+export async function clearRoomBill(
+  id: string,
+  options?: {
+    discountPercent?: number;
+    taxPercent?: number;
+    taxRateId?: string | null;
+    taxLabel?: string;
+    paymentMethod?: PaymentMethod | null;
+    serviceCharge?: number;
+    cardDetails?: CardPaymentDetails | null;
+    onlineDetails?: OnlinePaymentDetails | null;
+  },
+) {
+  if (!auth.currentUser) throw new Error("You must be signed in to clear a room bill.");
+
+  const ref = doc(db, "checkIns", id);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error("Check-in not found.");
+
+  const data = snap.data();
+  const ordersSnap = await getDocs(
+    query(collection(db, "orders"), where("checkInId", "==", id)),
+  );
+  const foodSubtotal = roundMoney(
+    ordersSnap.docs.reduce((sum, order) => sum + (Number(order.data().amount) || 0), 0),
+  );
+  // Only pretax food paid at the counter lives in stay.amountPaid — never food GST/service.
+  const foodPaidInSharedPool = data.foodBillClearedAt
+    ? foodSubtotal
+    : ordersSnap.docs
+        .filter((order) => String(order.data().paymentStatus ?? "due") === "paid")
+        .reduce((sum, order) => sum + (Number(order.data().amount) || 0), 0);
+  const priorPaid = Math.max(0, Number(data.amountPaid ?? 0));
+  // If stay cash already covers the room folio, food clear/GST cannot reduce room paid.
+  const roomExtraChargesPreview = Math.max(
+    0,
+    (Number(data.extraCharges ?? 0) || 0) - foodSubtotal,
+  ) + Math.max(0, Number(options?.serviceCharge) || 0);
+  const roomPreview = calcRoomBill(
+    Number(data.nightlyRate ?? 0),
+    String(data.checkInAt ?? ""),
+    String(data.checkOutAt ?? ""),
+    roomExtraChargesPreview,
+    Number(data.discountPercent ?? 0),
+    {
+      taxPercent: Number(data.taxPercent ?? 0) || 0,
+      taxAppliesToRoom: data.taxAppliesToRoom !== false,
+      taxAppliesToFood: false,
+    },
+  );
+  const roomPaidBeforeClear =
+    priorPaid >= roomPreview.totalBill
+      ? roomPreview.totalBill
+      : Math.max(0, priorPaid - foodPaidInSharedPool);
+  const roomAlreadyPartial = roomPaidBeforeClear > 0;
+  const roomExtraCharges = roomExtraChargesPreview;
+  const bill = calcRoomBill(
+    Number(data.nightlyRate ?? 0),
+    String(data.checkInAt ?? ""),
+    String(data.checkOutAt ?? ""),
+    roomExtraCharges,
+    roomAlreadyPartial
+      ? Number(data.discountPercent ?? 0)
+      : clampDiscountPercent(options?.discountPercent ?? 0),
+    {
+      taxPercent: roomAlreadyPartial
+        ? Number(data.taxPercent ?? 0) || 0
+        : options?.taxPercent ?? 0,
+      taxAppliesToRoom: data.taxAppliesToRoom !== false,
+      taxAppliesToFood: false,
+    },
+  );
+  await updateDoc(ref, {
+    nights: bill.nights,
+    roomCharges: bill.roomCharges,
+    subtotal: bill.subtotal,
+    extraCharges: roomExtraCharges + foodSubtotal,
+    discountPercent: bill.discountPercent,
+    discountAmount: bill.discountAmount,
+    discountedNightlyRate: bill.discountedNightlyRate,
+    taxRateId: roomAlreadyPartial ? (data.taxRateId ?? null) : (options?.taxRateId ?? null),
+    taxLabel: roomAlreadyPartial
+      ? String(data.taxLabel ?? "")
+      : (options?.taxLabel ?? "").trim(),
+    taxPercent: bill.taxPercent,
+    taxAmount: bill.taxAmount,
+    roomBillPaymentMethod: roomAlreadyPartial
+      ? (data.roomBillPaymentMethod ?? null)
+      : (options?.paymentMethod ?? null),
+    roomBillCardDetails: roomAlreadyPartial
+      ? (data.roomBillCardDetails ?? null)
+      : (options?.cardDetails ?? null),
+    roomBillOnlineDetails: roomAlreadyPartial
+      ? (data.roomBillOnlineDetails ?? null)
+      : (options?.onlineDetails ?? null),
+    roomBillClearedAt: new Date().toISOString(),
+    updatedAt: serverTimestamp(),
+  });
+
+  return {
+    guestName: String(data.guestName ?? ""),
+    roomNumber: String(data.roomNumber ?? ""),
+    totalBill: bill.totalBill,
+  };
 }
 
 /**
@@ -853,80 +1039,119 @@ export async function cancelCheckIn(id: string) {
 }
 
 /**
- * Apply / update sales tax when food is ordered from the counter.
- * Enables food GST; does not turn on room GST if the stay had no tax yet.
+ * Apply / update GST on the room folio only (due-on-checkout / unpaid room bills).
+ * Does not settle payment and does not change food tax fields.
  */
-export async function applyStayFoodTax(
-  checkInId: string,
+export async function applyRoomGst(
+  id: string,
   input: {
     taxPercent: number;
     taxLabel?: string;
     taxRateId?: string | null;
+    discountPercent?: number;
+    serviceCharge?: number;
   },
 ) {
   if (!auth.currentUser) throw new Error("You must be signed in.");
-  const percent = Math.max(0, Math.min(100, Number(input.taxPercent) || 0));
-  if (percent <= 0) return;
 
-  const ref = doc(db, "checkIns", checkInId);
+  const ref = doc(db, "checkIns", id);
   const snap = await getDoc(ref);
   if (!snap.exists()) throw new Error("Check-in not found.");
   const data = snap.data();
-  if (data.status !== "checked_in") {
-    throw new Error("Guest is not checked in.");
+  if (data.status === "cancelled") {
+    throw new Error("This stay was cancelled.");
+  }
+  if (data.roomBillClearedAt) {
+    throw new Error("Room bill is already cleared. GST can’t be changed.");
   }
 
-  const prevPercent = Number(data.taxPercent ?? 0) || 0;
-  const patch: Record<string, unknown> = {
-    taxPercent: percent,
-    taxLabel: (input.taxLabel ?? "").trim() || `GST ${percent}%`,
-    taxRateId: input.taxRateId ?? null,
-    taxAppliesToFood: true,
-    updatedAt: serverTimestamp(),
-  };
-  // First time enabling tax from food counter — keep room untaxed unless already taxed
-  if (prevPercent <= 0) {
-    patch.taxAppliesToRoom = false;
-  }
+  const ordersSnap = await getDocs(
+    query(collection(db, "orders"), where("checkInId", "==", id)),
+  );
+  const foodSubtotal = roundMoney(
+    ordersSnap.docs.reduce((sum, order) => sum + (Number(order.data().amount) || 0), 0),
+  );
+  const foodTaxPercent = Number(data.foodTaxPercent ?? 0) || 0;
+  const foodServiceCharge = Math.max(0, Number(data.foodServiceCharge ?? 0) || 0);
+  const foodTax =
+    foodTaxPercent > 0
+      ? roundMoney(((foodSubtotal + foodServiceCharge) * foodTaxPercent) / 100)
+      : 0;
+  // Shared amountPaid only ever holds pretax food from the counter — never GST/service.
+  const foodPaidInSharedPool = data.foodBillClearedAt
+    ? foodSubtotal
+    : ordersSnap.docs
+        .filter((order) => String(order.data().paymentStatus ?? "due") === "paid")
+        .reduce((sum, order) => sum + (Number(order.data().amount) || 0), 0);
 
-  const checkInAt = String(data.checkInAt ?? "");
-  const checkOutAt = String(data.checkOutAt ?? "");
-  const nightlyRate = Number(data.nightlyRate ?? 0);
-  const extraCharges = Number(data.extraCharges ?? 0);
+  const priorPaid = Math.max(0, Number(data.amountPaid ?? 0));
+  const serviceCharge = Math.max(0, Number(input.serviceCharge) || 0);
+  const roomExtraCharges =
+    Math.max(0, (Number(data.extraCharges ?? 0) || 0) - foodSubtotal) + serviceCharge;
+
+  const pct = Math.max(0, Math.min(100, Number(input.taxPercent) || 0));
+  const taxLabel =
+    (input.taxLabel ?? "").trim() || (pct > 0 ? `GST ${pct}%` : "");
+
   const bill = calcRoomBill(
-    nightlyRate,
-    checkInAt,
-    checkOutAt,
-    extraCharges,
-    clampDiscountPercent(data.discountPercent),
+    Number(data.nightlyRate ?? 0),
+    String(data.checkInAt ?? ""),
+    String(data.checkOutAt ?? ""),
+    roomExtraCharges,
+    clampDiscountPercent(
+      input.discountPercent != null ? input.discountPercent : data.discountPercent,
+    ),
     {
-      taxPercent: percent,
-      taxAppliesToRoom:
-        prevPercent <= 0 ? false : data.taxAppliesToRoom !== false,
-      taxAppliesToFood: true,
+      taxPercent: pct,
+      taxAppliesToRoom: true,
+      taxAppliesToFood: false,
     },
   );
 
-  Object.assign(patch, {
+  const roomTotal = bill.totalBill;
+  const roomPaidBefore =
+    priorPaid >= roomTotal
+      ? roomTotal
+      : Math.max(0, priorPaid - foodPaidInSharedPool);
+  const toCollect = roundMoney(Math.max(0, roomTotal - roomPaidBefore));
+  const stayTotal = roundMoney(roomTotal + foodSubtotal + foodServiceCharge + foodTax);
+  const stayBalance = roundMoney(Math.max(0, stayTotal - priorPaid));
+  const paymentStatus: PaymentStatus =
+    stayBalance <= 0 ? "paid" : priorPaid > 0 ? "partial" : "due";
+
+  // Stay totalBill historically includes food extras; keep food pretax in extraCharges
+  // so room + food accounting stays consistent, without taxing food here.
+  await updateDoc(ref, {
+    nights: bill.nights,
+    roomCharges: bill.roomCharges,
     subtotal: bill.subtotal,
-    taxAmount: bill.taxAmount,
-    taxAppliesToRoom: bill.taxAppliesToRoom,
-    taxAppliesToFood: bill.taxAppliesToFood,
+    extraCharges: roomExtraCharges + foodSubtotal,
     discountPercent: bill.discountPercent,
     discountAmount: bill.discountAmount,
     discountedNightlyRate: bill.discountedNightlyRate,
-    roomCharges: bill.roomCharges,
-    nights: bill.nights,
-    totalBill: bill.totalBill,
+    taxRateId: input.taxRateId ?? null,
+    taxLabel,
+    taxPercent: bill.taxPercent,
+    taxAmount: bill.taxAmount,
+    taxAppliesToRoom: true,
+    // Do not flip food GST off/on — food folio uses foodTax* independently
+    taxAppliesToFood: data.taxAppliesToFood === true,
+    totalBill: stayTotal,
+    balanceDue: stayBalance,
+    paymentStatus,
+    updatedAt: serverTimestamp(),
   });
 
-  const amountPaid = Math.max(0, Number(data.amountPaid ?? 0));
-  const balanceDue = Math.max(0, bill.totalBill - amountPaid);
-  patch.balanceDue = balanceDue;
-  patch.paymentStatus =
-    balanceDue <= 0 ? "paid" : amountPaid > 0 ? "partial" : "due";
-
-  await updateDoc(ref, patch);
+  return {
+    guestName: String(data.guestName ?? ""),
+    roomNumber: String(data.roomNumber ?? ""),
+    subtotal: roundMoney(bill.roomChargesBefore + roomExtraCharges - serviceCharge),
+    serviceCharge,
+    gst: bill.taxAmount,
+    totalBill: roomTotal,
+    amountPaid: roomPaidBefore,
+    toCollect,
+  };
 }
 
 /**

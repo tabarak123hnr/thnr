@@ -12,10 +12,6 @@ import { useAuth } from "../context/auth-context";
 import { useToast } from "../context/toast-context";
 import { calcCheckoutBill } from "../lib/billing";
 import { uploadImagesToCloudinary } from "../lib/cloudinary";
-import {
-  resolveAmountPaid,
-  resolveBalanceDue,
-} from "../lib/paymentDisplay";
 import { cn, formatRs } from "../lib/utils";
 import {
   subscribeBookingRequests,
@@ -149,7 +145,6 @@ export function RoomsPage() {
   const [checkedOutBy, setCheckedOutBy] = useState("");
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
-  const [checkoutPaymentPaid, setCheckoutPaymentPaid] = useState(true);
 
   useEffect(() => {
     const unsubRooms = subscribeRooms((next) => {
@@ -254,9 +249,6 @@ export function RoomsPage() {
     setCheckoutPassword("");
     setCheckedOutBy(staffDisplayName);
     setCheckoutError(null);
-    setCheckoutPaymentPaid(
-      resolveBalanceDue(activeCheckIn) <= 0 || activeCheckIn.paymentStatus === "paid",
-    );
     setCheckoutOpen(true);
   }
 
@@ -273,21 +265,6 @@ export function RoomsPage() {
     if (!activeCheckIn) return;
     if (!checkedOutBy.trim()) {
       setCheckoutError("Enter who is checking the guest out.");
-      return;
-    }
-    const balanceNow = Math.max(
-      0,
-      (checkoutPreview?.totalBill ?? activeCheckIn.totalBill) -
-        resolveAmountPaid(activeCheckIn),
-    );
-    const billSettled =
-      balanceNow <= 0 ||
-      activeCheckIn.paymentStatus === "paid" ||
-      checkoutPaymentPaid;
-    if (!billSettled) {
-      setCheckoutError(
-        `Cannot check out — ${formatRs(balanceNow, t.common.rs)} still due. Confirm “Remaining balance paid” after collecting payment.`,
-      );
       return;
     }
     setCheckoutBusy(true);
@@ -838,15 +815,7 @@ export function RoomsPage() {
               disabled={
                 checkoutBusy ||
                 !checkoutPassword ||
-                !checkedOutBy.trim() ||
-                (activeCheckIn != null &&
-                  (checkoutPreview
-                    ? Math.max(
-                        0,
-                        checkoutPreview.totalBill - resolveAmountPaid(activeCheckIn),
-                      )
-                    : resolveBalanceDue(activeCheckIn)) > 0 &&
-                  !checkoutPaymentPaid)
+                !checkedOutBy.trim()
               }
             >
               {checkoutBusy ? "Checking out…" : "Check out"}
@@ -857,52 +826,12 @@ export function RoomsPage() {
         <form id="room-checkout-form" className="space-y-4" onSubmit={(e) => void submitCheckout(e)}>
           {checkoutPreview ? (
             <div className="rounded-2xl border border-app bg-app px-4 py-3 text-sm">
-              {checkoutPreview.early ? (
-                <>
-                  <p className="text-muted">
-                    Planned: {checkoutPreview.plannedNights} night(s) (
-                    {formatRs(checkoutPreview.plannedTotal, t.common.rs)})
-                  </p>
-                  <p className="mt-1 font-bold">
-                    Early leave bill: {checkoutPreview.nights} night(s) (
-                    {formatRs(checkoutPreview.totalBill, t.common.rs)})
-                  </p>
-                </>
-              ) : (
-                <p className="font-bold">
-                  Bill: {checkoutPreview.nights} night(s) ·{" "}
-                  {formatRs(checkoutPreview.totalBill, t.common.rs)}
-                </p>
-              )}
-              {checkoutPreview.discountPercent > 0 ? (
-                <p className="mt-1 text-xs text-muted">
-                  Room discount {checkoutPreview.discountPercent}% (
-                  −{formatRs(checkoutPreview.discountAmount, t.common.rs)}) is
-                  included.
-                </p>
-              ) : null}
-              {activeCheckIn ? (
-                <div className="mt-2 space-y-0.5 border-t border-app pt-2 text-xs">
-                  <p className="flex justify-between gap-2">
-                    <span className="text-muted">Already paid</span>
-                    <span className="font-semibold">
-                      {formatRs(resolveAmountPaid(activeCheckIn), t.common.rs)}
-                    </span>
-                  </p>
-                  <p className="flex justify-between gap-2">
-                    <span className="text-muted">Balance due</span>
-                    <span className="font-bold">
-                      {formatRs(
-                        Math.max(
-                          0,
-                          checkoutPreview.totalBill - resolveAmountPaid(activeCheckIn),
-                        ),
-                        t.common.rs,
-                      )}
-                    </span>
-                  </p>
-                </div>
-              ) : null}
+              <p className="font-bold">
+                Room {activeCheckIn?.roomNumber ?? "-"} · {activeCheckIn?.guestName ?? "Guest"}
+              </p>
+              <p className="mt-2 text-sm text-muted">
+                This will check the guest out and make the room available for housekeeping.
+              </p>
             </div>
           ) : null}
           {activeCheckIn ? (
@@ -915,33 +844,6 @@ export function RoomsPage() {
                   placeholder="Staff name"
                 />
               </Field>
-              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-app bg-app px-4 py-3">
-                <input
-                  type="checkbox"
-                  className="mt-1 h-4 w-4 accent-[var(--accent)]"
-                  checked={
-                    resolveBalanceDue(activeCheckIn) <= 0 ||
-                    activeCheckIn.paymentStatus === "paid" ||
-                    checkoutPaymentPaid
-                  }
-                  disabled={
-                    resolveBalanceDue(activeCheckIn) <= 0 || activeCheckIn.paymentStatus === "paid"
-                  }
-                  onChange={(e) => setCheckoutPaymentPaid(e.target.checked)}
-                />
-                <span className="min-w-0 text-sm">
-                  <span className="font-bold">
-                    {resolveBalanceDue(activeCheckIn) <= 0 || activeCheckIn.paymentStatus === "paid"
-                      ? "Payment paid"
-                      : "Remaining balance paid (required)"}
-                  </span>
-                  <span className="mt-0.5 block text-xs text-muted">
-                    {resolveBalanceDue(activeCheckIn) <= 0 || activeCheckIn.paymentStatus === "paid"
-                      ? "Bill already settled."
-                      : "Guest cannot check out until the remaining bill is collected. Check this after payment."}
-                  </span>
-                </span>
-              </label>
             </>
           ) : null}
           <Field label="Your password">
