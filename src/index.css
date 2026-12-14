@@ -159,3 +159,40 @@
     transform: scaleX(0);
   }
 }
+
+#invoice {
+  font-family: "Inter", "Noto Nastaliq Urdu", Arial, sans-serif;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  #invoice,
+  #invoice * {
+    color: #000 !important;
+    opacity: 1 !important;
+    text-shadow: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  #invoice {
+    font-size: 12pt;
+    font-weight: 500;
+  }
+
+  #invoice small,
+  #invoice .text-xs {
+    font-size: 10pt !important;
+  }
+
+  #invoice table,
+  #invoice th,
+  #invoice td,
+  #invoice hr {
+    border-color: #555 !important;
+  }
+}

@@ -27,7 +27,11 @@ import { useApp } from "../context/app-context";
 import { useToast } from "../context/toast-context";
 import { downloadCsv, toCsv } from "../lib/exportSpreadsheet";
 import { buildGuestInvoices, buildOverallInvoices, invoiceListStatus } from "../lib/invoiceBuild";
-import { downloadInvoicePdf, printInvoiceElement } from "../lib/invoiceExport";
+import {
+  downloadInvoicePdf,
+  printInvoiceElement,
+  printPosInvoice,
+} from "../lib/invoiceExport";
 import { formatRs } from "../lib/utils";
 import {
   fetchCheckIns,
@@ -115,7 +119,7 @@ export function InvoicesPage() {
   const [statusFilter, setStatusFilter] = useState<"all" | InvoiceListStatus>("all");
   const [typeFilter, setTypeFilter] = useState<InvoiceType>("overall");
   const [openInvoice, setOpenInvoice] = useState<GuestInvoice | null>(null);
-  const [busy, setBusy] = useState<"print" | "pdf" | null>(null);
+  const [busy, setBusy] = useState<"print" | "pos" | "pdf" | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   /* ── Clear Bill modal state ── */
@@ -685,11 +689,26 @@ export function InvoicesPage() {
     if (!sheetRef.current || !openInvoice) return;
     setBusy("print");
     try {
-      printInvoiceElement(sheetRef.current, openInvoice.number);
+      await printInvoiceElement(sheetRef.current, openInvoice.number);
     } catch (err) {
       toastError(
         "Print failed",
         err instanceof Error ? err.message : "Could not open the print dialog.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onPrintPos() {
+    if (!openInvoice) return;
+    setBusy("pos");
+    try {
+      await printPosInvoice(openInvoice, hotelName, t.common.rs);
+    } catch (err) {
+      toastError(
+        "POS print failed",
+        err instanceof Error ? err.message : "Could not open the POS print dialog.",
       );
     } finally {
       setBusy(null);
@@ -966,11 +985,20 @@ export function InvoicesPage() {
             <Button
               variant="secondary"
               className="cursor-pointer"
+              icon={<Receipt className="h-4 w-4" />}
+              disabled={busy !== null}
+              onClick={() => void onPrintPos()}
+            >
+              {busy === "pos" ? "Printing POS…" : "Print POS"}
+            </Button>
+            <Button
+              variant="secondary"
+              className="cursor-pointer"
               icon={<Printer className="h-4 w-4" />}
               disabled={busy !== null}
               onClick={() => void onPrint()}
             >
-              {busy === "print" ? "Printing…" : "Print"}
+              {busy === "print" ? "Printing…" : "Print A4"}
             </Button>
             <Button
               variant="gold"

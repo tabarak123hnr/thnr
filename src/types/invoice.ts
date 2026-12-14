@@ -60,6 +60,10 @@ export interface GuestInvoice {
   taxAmount: number;
   roomTaxAmount: number;
   foodTaxAmount: number;
+  roomTaxLabel?: string;
+  roomTaxPercent?: number;
+  foodTaxLabel?: string;
+  foodTaxPercent?: number;
   foodServiceCharge?: number;
   billClearedAt?: string | null;
   taxAppliesToRoom: boolean;

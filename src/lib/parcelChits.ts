@@ -21,13 +21,20 @@ export type ParcelChitPrintInput = {
   brand?: string;
 };
 
+const PRINT_FONT_LINKS = `
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Nastaliq+Urdu:wght@400;700&display=swap" rel="stylesheet" />
+`;
+
 const PRINT_STYLES = `
     * { box-sizing: border-box; }
     body {
       margin: 0;
       padding: 12px;
-      font-family: "Segoe UI", Arial, sans-serif;
-      color: #111;
+      font-family: "Inter", "Noto Nastaliq Urdu", Arial, sans-serif;
+      font-weight: 500;
+      color: #000;
       background: #fff;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
@@ -35,32 +42,33 @@ const PRINT_STYLES = `
     .page {
       max-width: 360px;
       margin: 0 auto 18px;
-      border: 1px solid #222;
+      border: 1px solid #000;
       padding: 14px 16px;
       page-break-after: always;
     }
     .page:last-child { page-break-after: auto; }
-    header { text-align: center; border-bottom: 1px dashed #444; padding-bottom: 10px; margin-bottom: 12px; }
-    .brand { margin: 0; font-size: 13px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
-    .channel { margin: 4px 0 0; font-size: 18px; font-weight: 900; }
+    header { text-align: center; border-bottom: 1px dashed #000; padding-bottom: 10px; margin-bottom: 12px; }
+    .brand { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #000; }
+    .channel { margin: 4px 0 0; font-size: 18px; font-weight: 700; color: #000; }
     .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-bottom: 12px; font-size: 12px; }
-    .meta span { display: block; color: #666; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
-    .meta strong { font-size: 13px; }
-    .item { text-align: center; padding: 16px 8px; border: 1px dashed #999; margin-bottom: 10px; }
-    .name { margin: 0; font-size: 22px; font-weight: 900; }
-    .name-ur { margin: 6px 0 0; font-size: 16px; }
-    .qty { margin: 10px 0 0; font-size: 13px; color: #444; }
-    .price { margin: 8px 0 0; font-size: 20px; font-weight: 800; }
-    .customer, .notes, .foot { font-size: 12px; color: #444; margin: 8px 0 0; }
-    .foot { border-top: 1px dashed #aaa; padding-top: 8px; }
+    .meta span { display: block; color: #000; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+    .meta strong { font-size: 13px; color: #000; }
+    .item { text-align: center; padding: 14px 8px; border: 1px dashed #555; margin-bottom: 10px; }
+    .name { margin: 0; font-size: 20px; font-weight: 700; color: #000; }
+    .name-ur { margin: 6px 0 0; font-size: 16px; font-family: "Noto Nastaliq Urdu", "Inter", Arial, sans-serif; line-height: 1.9; color: #000; }
+    .qty { margin: 8px 0 0; font-size: 13px; font-weight: 500; color: #000; }
+    .price { margin: 8px 0 0; font-size: 20px; font-weight: 700; color: #000; }
+    .customer, .notes, .foot { font-size: 12px; font-weight: 500; color: #000; margin: 8px 0 0; }
+    .foot { border-top: 1px dashed #555; padding-top: 8px; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
-    th, td { border-bottom: 1px solid #ddd; padding: 6px 4px; text-align: left; }
-    th { font-size: 10px; text-transform: uppercase; color: #666; }
+    th, td { border-bottom: 1px solid #555; padding: 6px 4px; text-align: left; color: #000; }
+    th { font-size: 10px; font-weight: 700; text-transform: uppercase; color: #000; border-top: 1px solid #555; }
     .num { text-align: right; white-space: nowrap; }
-    .total { margin: 14px 0 0; font-size: 20px; font-weight: 900; text-align: right; }
+    .total { margin: 14px 0 0; font-size: 20px; font-weight: 700; text-align: right; color: #000; }
     @page { margin: 8mm; size: A5; }
     @media print {
-      body { padding: 0; }
+      body { padding: 0; color: #000 !important; }
+      body * { color: #000 !important; opacity: 1 !important; text-shadow: none !important; }
       .page { border-color: #000; margin: 0 auto 0; max-width: none; }
     }
   `;
@@ -153,7 +161,8 @@ function buildPrintHtml(input: ParcelChitPrintInput) {
       <p class="foot">One chit per dish line · combined total above.</p>
     </section>`;
 
-  return `<!DOCTYPE html><html><head><title>Parcel ${escapeHtml(input.token)}</title>
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Parcel ${escapeHtml(input.token)}</title>
+    ${PRINT_FONT_LINKS}
     <style>${PRINT_STYLES}</style></head><body>${chitPages}${billPage}</body></html>`;
 }
 
@@ -181,13 +190,24 @@ export function renderParcelPrintDocument(win: Window, input: ParcelChitPrintInp
   win.document.close();
   win.focus();
   // Dialog opens when a printer is available; user can Cancel — order is already saved.
-  setTimeout(() => {
-    try {
-      win.print();
-    } catch {
-      // No printer / print API unavailable — leave the preview window open for later.
-    }
-  }, 350);
+  const triggerPrint = () => {
+    setTimeout(() => {
+      try {
+        win.print();
+      } catch {
+        // No printer / print API unavailable — leave the preview window open for later.
+      }
+    }, 200);
+  };
+  const ready = (win.document as Document & { fonts?: FontFaceSet }).fonts?.ready;
+  if (ready) {
+    void Promise.race([
+      ready.catch(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+    ]).then(triggerPrint);
+  } else {
+    triggerPrint();
+  }
 }
 
 /**
