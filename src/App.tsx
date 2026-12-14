@@ -18,6 +18,7 @@ import { FeedbackPage } from "./pages/FeedbackPage";
 import { GuestFeedbackPage } from "./pages/GuestFeedbackPage";
 import { GuestsPage } from "./pages/GuestsPage";
 import { HousekeepingPage } from "./pages/HousekeepingPage";
+import { InventoryPage } from "./pages/InventoryPage";
 import { InvoicesPage } from "./pages/InvoicesPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MenuPage } from "./pages/MenuPage";
@@ -69,6 +70,7 @@ export default function App() {
                 <Route path="duties-roster" element={<DutiesRosterPage />} />
                 <Route path="attendance" element={<AttendancePage />} />
                 <Route path="reports" element={<ReportsPage />} />
+                <Route path="inventory" element={<InventoryPage />} />
                 <Route path="user-management" element={<UserManagementPage />} />
                 <Route path="settings" element={<SettingsPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

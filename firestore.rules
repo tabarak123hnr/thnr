@@ -63,6 +63,33 @@ service cloud.firestore {
         && d.openOrders is number;
     }
 
+    function validInventoryItem(isCreate) {
+      let d = request.resource.data;
+      return d.name is string
+        && d.name.size() > 0
+        && d.name.size() <= 160
+        && d.stockType in ['permanent', 'daily', 'tangible', 'non_tangible']
+        && d.category is string
+        && d.category.size() <= 80
+        && d.quantity is number
+        && d.quantity >= 0
+        && d.unit is string
+        && d.unit.size() <= 30
+        && d.minStockLevel is number
+        && d.minStockLevel >= 0
+        && d.unitCost is number
+        && d.unitCost >= 0
+        && d.condition in ['good', 'fair', 'damaged', 'expired']
+        && d.sku is string
+        && d.location is string
+        && d.supplier is string
+        && d.purchaseDate is string
+        && d.warrantyOrExpiryDate is string
+        && d.licenseOrSerial is string
+        && d.notes is string
+        && (!isCreate || d.createdBy == request.auth.uid);
+    }
+
     // Roles — any staff can read; only admin can create/update/delete
     match /roles/{roleId} {
       allow read: if signedIn();
@@ -140,6 +167,14 @@ service cloud.firestore {
     // Miscellaneous bills — laundry, bedsheet, amenities
     match /miscBills/{billId} {
       allow read, create, update, delete: if signedIn();
+    }
+
+    // Inventory stocks — permanent, daily, tangible, and non-tangible
+    match /inventory/{itemId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && validInventoryItem(true);
+      allow update: if signedIn() && validInventoryItem(false);
+      allow delete: if signedIn();
     }
 
     // Menu catalog (when Menu page writes to Firestore)

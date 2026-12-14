@@ -17,6 +17,7 @@ export const PERMISSIONS = [
   { id: "attendance", label: "Attendance", labelUr: "حاضری" },
   { id: "feedback", label: "Feedback", labelUr: "رائے / فیڈبیک" },
   { id: "reports", label: "Reports", labelUr: "رپورٹس" },
+  { id: "inventory", label: "Inventory", labelUr: "انوینٹری" },
   { id: "user_management", label: "User management", labelUr: "یوزر مینجمنٹ" },
   { id: "settings", label: "Settings", labelUr: "ترتیبات" },
 ] as const;

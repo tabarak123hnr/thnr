@@ -160,6 +160,13 @@ export const navigation: NavSection[] = [
     labelKey: "management",
     items: [
       {
+        id: "inventory",
+        path: "/inventory",
+        icon: "Package",
+        labelKey: "inventory",
+        permission: "inventory",
+      },
+      {
         id: "users",
         path: "/user-management",
         icon: "UserCog",
