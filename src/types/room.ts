@@ -72,7 +72,7 @@ export interface HotelRoom {
 }
 
 export const ROOM_TYPES = [
-  { value: "Normal", label: "Normal", labelUr: "نارمل" },
-  { value: "Studio", label: "Studio", labelUr: "اسٹوڈیو" },
-  { value: "VIP", label: "VIP", labelUr: "وی آئی پی" },
+  { value: "Premium", label: "Premium", labelUr: "پریمیم" },
+  { value: "Deluxe", label: "Deluxe", labelUr: "ڈیلکس" },
+  { value: "Classic", label: "Classic", labelUr: "کلاسک" },
 ] as const;
