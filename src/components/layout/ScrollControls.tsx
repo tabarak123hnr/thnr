@@ -24,6 +24,7 @@ export function ScrollControls() {
       setCanScrollDown(target.scrollTop < maxScroll - 1);
     };
     const resizeObserver = new ResizeObserver(updateScrollState);
+    const mutationObserver = new MutationObserver(updateScrollState);
 
     target.addEventListener("scroll", updateScrollState, { passive: true });
     window.addEventListener("scroll", updateScrollState, { passive: true });
@@ -32,6 +33,7 @@ export function ScrollControls() {
     if (target.firstElementChild) {
       resizeObserver.observe(target.firstElementChild);
     }
+    mutationObserver.observe(target, { childList: true, subtree: true });
     updateScrollState();
 
     return () => {
@@ -39,6 +41,7 @@ export function ScrollControls() {
       window.removeEventListener("scroll", updateScrollState);
       window.removeEventListener("resize", updateScrollState);
       resizeObserver.disconnect();
+      mutationObserver.disconnect();
     };
   }, [pathname]);
 
@@ -46,8 +49,12 @@ export function ScrollControls() {
 
   function scrollPage(direction: -1 | 1) {
     const target = getScrollTarget();
-    target.scrollBy({
-      top: direction * Math.max(240, target.clientHeight * 0.75),
+    const maxScroll = Math.max(0, target.scrollHeight - target.clientHeight);
+    target.scrollTo({
+      top: Math.min(
+        maxScroll,
+        Math.max(0, target.scrollTop + direction * Math.max(240, target.clientHeight * 0.75)),
+      ),
       behavior: "smooth",
     });
   }

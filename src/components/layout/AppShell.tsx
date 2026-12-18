@@ -30,11 +30,11 @@ export function AppShell() {
           </div>
         ) : null}
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <Header onMenu={() => setMobileOpen(true)} />
           <main
             data-page-scroll
-            className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 sm:px-4 sm:py-5 lg:px-6 lg:py-6"
+            className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 sm:px-4 sm:py-5 lg:px-6 lg:py-6"
           >
             <div className="mx-auto w-full max-w-[1400px]">
               <Outlet />
