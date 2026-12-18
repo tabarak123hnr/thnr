@@ -9,6 +9,7 @@ import {
   query,
   serverTimestamp,
   updateDoc,
+  where,
   type Unsubscribe,
 } from "firebase/firestore";
 import { auth, db } from "../config/firebase";
@@ -95,6 +96,7 @@ function sanitizePayload(input: InventoryItemInput) {
 
 export function subscribeInventory(
   onData: (rows: InventoryItem[]) => void,
+  onError?: (error: Error) => void,
 ): Unsubscribe {
   const q = query(collection(db, COLLECTION), orderBy("name", "asc"));
   return onSnapshot(
@@ -102,7 +104,13 @@ export function subscribeInventory(
     (snap) => {
       onData(snap.docs.map((d) => mapItem(d.id, d.data() as Record<string, unknown>)));
     },
-    () => onData([]),
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        console.error("Could not load inventory.", error);
+      }
+    },
   );
 }
 
@@ -153,6 +161,24 @@ export async function adjustInventoryQuantity(id: string, quantity: number) {
 export async function deleteInventoryItem(id: string) {
   if (!auth.currentUser) {
     throw new Error("You must be signed in to delete an inventory item.");
+  }
+  const activeStays = await getDocs(
+    query(collection(db, "checkIns"), where("status", "==", "checked_in")),
+  );
+  const assignedToActiveStay = activeStays.docs.some((stay) => {
+    const assignments = stay.data().inventoryAssignments;
+    return (
+      Array.isArray(assignments) &&
+      assignments.some(
+        (assignment) =>
+          assignment &&
+          typeof assignment === "object" &&
+          (assignment as Record<string, unknown>).inventoryItemId === id,
+      )
+    );
+  });
+  if (assignedToActiveStay) {
+    throw new Error("This item is assigned to an active guest stay and cannot be deleted.");
   }
   await deleteDoc(doc(db, COLLECTION, id));
 }

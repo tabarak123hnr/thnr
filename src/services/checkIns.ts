@@ -7,6 +7,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   updateDoc,
   where,
@@ -30,6 +31,7 @@ import type {
   PaymentStatus,
   PaymentTiming,
 } from "../types/checkIn";
+import type { InventoryAssignment } from "../types/inventory";
 import { resolvePaymentSplit } from "../types/checkIn";
 
 export type {
@@ -60,6 +62,51 @@ function parsePaymentDetails(value: unknown): Record<string, string> | null {
       .filter(([, item]) => item),
   );
   return Object.keys(parsed).length ? parsed : null;
+}
+
+function parseInventoryAssignments(value: unknown): InventoryAssignment[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const data = entry as Record<string, unknown>;
+    const inventoryItemId = String(data.inventoryItemId ?? "").trim();
+    const quantity = Number(data.quantity);
+    if (!inventoryItemId || !Number.isFinite(quantity) || quantity <= 0) return [];
+    return [
+      {
+        inventoryItemId,
+        name: String(data.name ?? "Inventory item"),
+        unit: String(data.unit ?? "unit"),
+        quantity,
+      },
+    ];
+  });
+}
+
+function normalizeInventoryAssignments(
+  assignments: InventoryAssignment[] = [],
+): InventoryAssignment[] {
+  const normalized = new Map<string, InventoryAssignment>();
+  for (const assignment of assignments) {
+    const inventoryItemId = String(assignment.inventoryItemId ?? "").trim();
+    const name = String(assignment.name ?? "").trim();
+    const unit = String(assignment.unit ?? "").trim();
+    const quantity = Number(assignment.quantity);
+    if (!inventoryItemId || !name || !unit) {
+      throw new Error("Each inventory assignment must include an item and unit.");
+    }
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      throw new Error(`Enter a valid quantity for ${name}.`);
+    }
+    const previous = normalized.get(inventoryItemId);
+    normalized.set(inventoryItemId, {
+      inventoryItemId,
+      name,
+      unit,
+      quantity: quantity + (previous?.quantity ?? 0),
+    });
+  }
+  return [...normalized.values()];
 }
 
 function mapCheckIn(id: string, data: Record<string, unknown>): CheckInRecord {
@@ -126,6 +173,7 @@ function mapCheckIn(id: string, data: Record<string, unknown>): CheckInRecord {
     adults: Number(data.adults ?? 1),
     children: Number(data.children ?? 0),
     companions,
+    inventoryAssignments: parseInventoryAssignments(data.inventoryAssignments),
     checkInAt,
     checkOutAt,
     email: String(data.email ?? ""),
@@ -258,6 +306,7 @@ export async function createCheckIn(input: {
   guestPhotoUrl?: string | null;
   additionalDocumentUrls?: string[];
   email?: string;
+  inventoryAssignments?: InventoryAssignment[];
   notes: string;
   checkedInBy?: string;
   vehicleColor?: string;
@@ -334,6 +383,7 @@ export async function createCheckIn(input: {
     cnicBackImageUrl: cnicBack,
     additionalDocumentUrls,
     notes: input.notes.trim(),
+    inventoryAssignments: normalizeInventoryAssignments(input.inventoryAssignments),
     checkedInBy: (input.checkedInBy ?? "").trim(),
     vehicleColor: (input.vehicleColor ?? "").trim(),
     vehicleNumber: (input.vehicleNumber ?? "").trim(),
@@ -537,7 +587,6 @@ export async function updateCheckIn(
     totalBill: bill.totalBill,
     updatedAt: serverTimestamp(),
   };
-
   if (cnicFront !== undefined) {
     patch.cnicImageUrl = cnicFront;
     patch.cnicFrontImageUrl = cnicFront;
@@ -601,6 +650,29 @@ export async function updateCheckIn(
   });
 }
 
+export async function updateGuestStayInventory(
+  id: string,
+  assignments: InventoryAssignment[],
+) {
+  if (!auth.currentUser) {
+    throw new Error("You must be signed in to update guest inventory.");
+  }
+  const normalized = normalizeInventoryAssignments(assignments);
+  const ref = doc(db, "checkIns", id);
+
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists()) throw new Error("Check-in not found.");
+    if (snapshot.data().status !== "checked_in") {
+      throw new Error("Inventory can only be assigned during an active stay.");
+    }
+    transaction.update(ref, {
+      inventoryAssignments: normalized,
+      updatedAt: serverTimestamp(),
+    });
+  });
+}
+
 async function ensureCheckoutCleanTask(roomId: string, roomNumber: string) {
   const snap = await getDocs(
     query(collection(db, "housekeepingTasks"), where("roomId", "==", roomId)),
@@ -630,6 +702,50 @@ async function ensureCheckoutCleanTask(roomId: string, roomNumber: string) {
     updatedAt: serverTimestamp(),
     createdBy: auth.currentUser?.uid ?? null,
     completedAt: null,
+  });
+}
+
+async function commitCheckoutWithInventory(
+  checkInRef: ReturnType<typeof doc>,
+  checkoutPatch: Record<string, unknown>,
+) {
+  return runTransaction(db, async (transaction) => {
+    const checkInSnapshot = await transaction.get(checkInRef);
+    if (!checkInSnapshot.exists()) throw new Error("Check-in not found.");
+    const checkInData = checkInSnapshot.data();
+    if (checkInData.status !== "checked_in") return false;
+
+    const assignments = normalizeInventoryAssignments(
+      parseInventoryAssignments(checkInData.inventoryAssignments),
+    );
+    const inventoryRefs = assignments.map((assignment) =>
+      doc(db, "inventory", assignment.inventoryItemId),
+    );
+    const inventorySnapshots = await Promise.all(
+      inventoryRefs.map((inventoryRef) => transaction.get(inventoryRef)),
+    );
+
+    assignments.forEach((assignment, index) => {
+      const inventorySnapshot = inventorySnapshots[index];
+      if (!inventorySnapshot?.exists()) {
+        throw new Error(
+          `Cannot check out: assigned inventory item "${assignment.name}" is missing from inventory.`,
+        );
+      }
+      const currentQuantity = Number(inventorySnapshot.data().quantity ?? 0);
+      if (!Number.isFinite(currentQuantity)) {
+        throw new Error(
+          `Cannot check out: stock quantity for "${assignment.name}" is invalid.`,
+        );
+      }
+      transaction.update(inventorySnapshot.ref, {
+        quantity: Math.max(0, currentQuantity - assignment.quantity),
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    transaction.update(checkInRef, checkoutPatch);
+    return true;
   });
 }
 
@@ -740,7 +856,7 @@ export async function checkoutGuest(
         ? (options?.checkoutPaymentMethod ?? null)
         : parsePaymentMethod(data.checkoutPaymentMethod);
 
-    await updateDoc(ref, {
+    const checkoutCommitted = await commitCheckoutWithInventory(ref, {
       status: "checked_out",
       checkOutAt: actualOut,
       plannedCheckOutAt: plannedOut,
@@ -784,6 +900,7 @@ export async function checkoutGuest(
       discountedNightlyRate: bill.discountedNightlyRate,
       updatedAt: serverTimestamp(),
     });
+    if (!checkoutCommitted) return null;
 
     const roomId = String(data.roomId ?? "");
     const roomNumber = String(data.roomNumber ?? "");

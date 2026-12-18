@@ -112,8 +112,13 @@ function GoldRule({ withCrest = false }: { withCrest?: boolean }) {
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useApp();
   const { profile, user, logout, role, hasPermission } = useAuth();
-  const { roomsBadge, housekeepingBadge, ordersBadge, notificationsBadge } =
-    useOpsBadges();
+  const {
+    roomsBadge,
+    housekeepingBadge,
+    ordersBadge,
+    notificationsBadge,
+    inventoryBadge,
+  } = useOpsBadges();
 
   const displayName = profile?.name || user?.displayName || "Staff";
   const roleLabel = role || profile?.roleName || t.roles.admin;
@@ -141,6 +146,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     if (itemId === "housekeeping") return housekeepingBadge;
     if (itemId === "orders") return ordersBadge;
     if (itemId === "notifications") return notificationsBadge;
+    if (itemId === "inventory") return inventoryBadge;
     return fallback ?? null;
   }
 

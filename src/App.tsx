@@ -3,6 +3,7 @@ import { ProtectedRoute } from "./components/auth/ProtectedRoute";
 import { RestaurantProtectedRoute } from "./components/restaurant/RestaurantProtectedRoute";
 import { RestaurantShell } from "./components/restaurant/RestaurantShell";
 import { AppShell } from "./components/layout/AppShell";
+import { ScrollControls } from "./components/layout/ScrollControls";
 import { AppProvider } from "./context/AppProvider";
 import { AuthProvider } from "./context/AuthProvider";
 import { ToastProvider } from "./context/ToastProvider";
@@ -38,6 +39,7 @@ export default function App() {
       <AuthProvider>
         <ToastProvider>
         <BrowserRouter>
+          <ScrollControls />
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/feedback" element={<GuestFeedbackPage />} />

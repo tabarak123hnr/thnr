@@ -28,6 +28,13 @@ export interface InventoryItem {
   createdBy?: string;
 }
 
+export interface InventoryAssignment {
+  inventoryItemId: string;
+  name: string;
+  unit: string;
+  quantity: number;
+}
+
 export interface InventoryItemInput {
   name: string;
   sku?: string;

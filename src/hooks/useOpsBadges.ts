@@ -3,6 +3,7 @@ import { buildOpsNotifications } from "../lib/buildNotifications";
 import { subscribeBookingRequests } from "../services/bookingRequests";
 import { subscribeCheckIns } from "../services/checkIns";
 import { subscribeHousekeepingTasks } from "../services/housekeeping";
+import { subscribeInventory } from "../services/inventory";
 import { subscribeOrders } from "../services/orders";
 import { subscribeRooms } from "../services/rooms";
 import type { BookingRequest } from "../types/bookingRequest";
@@ -16,6 +17,7 @@ export function useOpsBadges() {
   const [housekeepingBadge, setHousekeepingBadge] = useState<number | null>(null);
   const [ordersBadge, setOrdersBadge] = useState<number | null>(null);
   const [notificationsBadge, setNotificationsBadge] = useState<number | null>(null);
+  const [inventoryBadge, setInventoryBadge] = useState<number | null>(null);
 
   const [checkIns, setCheckIns] = useState<CheckInRecord[]>([]);
   const [orders, setOrders] = useState<FoodOrder[]>([]);
@@ -48,12 +50,22 @@ export function useOpsBadges() {
     });
     const unsubCheckIns = subscribeCheckIns(setCheckIns);
     const unsubBookings = subscribeBookingRequests(setBookings);
+    const unsubInventory = subscribeInventory(
+      (items) => {
+        const lowStock = items.filter(
+          (item) => item.quantity <= 0 || item.quantity <= item.minStockLevel,
+        ).length;
+        setInventoryBadge(lowStock || null);
+      },
+      (error) => console.warn("Could not load inventory for the sidebar badge.", error),
+    );
     return () => {
       unsubRooms();
       unsubTasks();
       unsubOrders();
       unsubCheckIns();
       unsubBookings();
+      unsubInventory();
     };
   }, []);
 
@@ -71,5 +83,11 @@ export function useOpsBadges() {
     setNotificationsBadge(actionable > 0 ? actionable : null);
   }, [checkIns, orders, tasks, bookings, rooms]);
 
-  return { roomsBadge, housekeepingBadge, ordersBadge, notificationsBadge };
+  return {
+    roomsBadge,
+    housekeepingBadge,
+    ordersBadge,
+    notificationsBadge,
+    inventoryBadge,
+  };
 }

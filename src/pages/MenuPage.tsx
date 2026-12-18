@@ -1,5 +1,5 @@
-import { Download, Eye, Pencil, Plus, Trash2, Upload } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Download, Eye, Pencil, Plus, Search, Trash2, Upload, X } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
@@ -48,6 +48,7 @@ export function MenuPage() {
 
   const [items, setItems] = useState<MenuItem[]>([]);
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [availFilter, setAvailFilter] = useState<"all" | "available" | "unavailable">(
     "all",
   );
@@ -77,13 +78,42 @@ export function MenuPage() {
   }, []);
 
   const filtered = useMemo(() => {
-    return items.filter((item) => {
-      if (categoryFilter !== "all" && item.category !== categoryFilter) return false;
-      if (availFilter === "available" && !item.available) return false;
-      if (availFilter === "unavailable" && item.available) return false;
-      return true;
-    });
-  }, [items, categoryFilter, availFilter]);
+    const query = searchQuery.trim().toLocaleLowerCase();
+    const categoryOrder = new Map(
+      MENU_CATEGORIES.map((category, index) => [category.value, index] as const),
+    );
+
+    return items
+      .map((item, index) => ({ item, index }))
+      .filter(({ item }) => {
+        if (categoryFilter !== "all" && item.category !== categoryFilter) return false;
+        if (availFilter === "available" && !item.available) return false;
+        if (availFilter === "unavailable" && item.available) return false;
+        if (!query) return true;
+
+        const category = MENU_CATEGORIES.find(({ value }) => value === item.category);
+        return [
+          item.name,
+          item.nameUr,
+          item.category,
+          item.categoryUr,
+          category?.label ?? "",
+          category?.labelUr ?? "",
+        ].some((value) => value.toLocaleLowerCase().includes(query));
+      })
+      .sort((a, b) => {
+        const aOrder = categoryOrder.get(a.item.category) ?? MENU_CATEGORIES.length;
+        const bOrder = categoryOrder.get(b.item.category) ?? MENU_CATEGORIES.length;
+        return (
+          aOrder - bOrder ||
+          (aOrder === MENU_CATEGORIES.length
+            ? a.item.category.localeCompare(b.item.category)
+            : 0) ||
+          a.index - b.index
+        );
+      })
+      .map(({ item }) => item);
+  }, [items, categoryFilter, availFilter, searchQuery]);
 
   const availableCount = items.filter((i) => i.available).length;
 
@@ -363,6 +393,32 @@ export function MenuPage() {
         />
       </div>
 
+      <label className="relative mb-4 block max-w-xl">
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+        />
+        <input
+          type="text"
+          role="searchbox"
+          aria-label="Search menu by dish or category"
+          placeholder="Search by dish or category..."
+          value={searchQuery}
+          onChange={(event) => setSearchQuery(event.target.value)}
+          className="h-11 w-full rounded-xl border border-app bg-elevated py-2 pl-10 pr-10 text-sm text-app outline-none transition focus:ring-2 ring-accent"
+        />
+        {searchQuery ? (
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={() => setSearchQuery("")}
+            className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-muted transition hover:bg-accent-soft hover:text-app"
+          >
+            <X aria-hidden="true" className="h-4 w-4" />
+          </button>
+        ) : null}
+      </label>
+
       <div className="mb-4 flex flex-wrap gap-2">
         <Button
           size="sm"
@@ -434,70 +490,95 @@ export function MenuPage() {
               t.common.actions,
             ]}
           >
-            {filtered.map((item) => (
-              <Tr key={item.id}>
-                <Td className="font-semibold">
-                  {language === "ur" && item.nameUr ? item.nameUr : item.name}
-                  {language !== "ur" && item.nameUr ? (
-                    <span className="mt-0.5 block text-xs font-normal text-muted">
-                      {item.nameUr}
-                    </span>
+            {filtered.map((item, index) => {
+              const isNewCategory =
+                categoryFilter === "all" &&
+                filtered[index - 1]?.category !== item.category;
+              const category = MENU_CATEGORIES.find(
+                ({ value }) => value === item.category,
+              );
+              const categoryLabel =
+                language === "ur"
+                  ? category?.labelUr || item.categoryUr || item.category
+                  : category?.label || item.category;
+
+              return (
+                <Fragment key={item.id}>
+                  {isNewCategory ? (
+                    <Tr className="!border-b-0 !bg-[var(--accent-soft)]">
+                      <Td
+                        colSpan={6}
+                        className="py-2.5 text-xs font-bold uppercase tracking-wide text-muted"
+                      >
+                        {categoryLabel}
+                      </Td>
+                    </Tr>
                   ) : null}
-                </Td>
-                <Td>
-                  <Badge tone="muted">
-                    {language === "ur" && item.categoryUr
-                      ? item.categoryUr
-                      : item.category}
-                  </Badge>
-                </Td>
-                <Td className="font-bold">{formatRs(item.price, t.common.rs)}</Td>
-                <Td className="text-muted">{item.prepMinutes}m</Td>
-                <Td>
-                  <Badge tone={item.available ? "success" : "danger"}>
-                    {item.available ? "Available" : "Unavailable"}
-                  </Badge>
-                </Td>
-                <Td>
-                  <div className="flex flex-wrap gap-1.5">
-                    <Button
-                      size="sm"
-                      className="cursor-pointer !bg-sky-600 !text-white hover:!bg-sky-500"
-                      icon={<Eye className="h-3.5 w-3.5" />}
-                      onClick={() => setViewRow(item)}
-                    >
-                      View
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="gold"
-                      className="cursor-pointer"
-                      icon={<Pencil className="h-3.5 w-3.5" />}
-                      onClick={() => openEdit(item)}
-                    >
-                      {t.common.edit}
-                    </Button>
-                    <Button
-                      size="sm"
-                      className="cursor-pointer !bg-[var(--text)] !text-[var(--bg-elevated)] hover:!brightness-125"
-                      disabled={actingId === item.id}
-                      onClick={() => void onToggle(item)}
-                    >
-                      {item.available ? "Mark unavailable" : "Mark available"}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      className="cursor-pointer"
-                      icon={<Trash2 className="h-3.5 w-3.5" />}
-                      onClick={() => setDeleteRow(item)}
-                    >
-                      {t.common.delete}
-                    </Button>
-                  </div>
-                </Td>
-              </Tr>
-            ))}
+                  <Tr>
+                    <Td className="font-semibold">
+                      {language === "ur" && item.nameUr ? item.nameUr : item.name}
+                      {language !== "ur" && item.nameUr ? (
+                        <span className="mt-0.5 block text-xs font-normal text-muted">
+                          {item.nameUr}
+                        </span>
+                      ) : null}
+                    </Td>
+                    <Td>
+                      <Badge tone="muted">
+                        {language === "ur" && item.categoryUr
+                          ? item.categoryUr
+                          : item.category}
+                      </Badge>
+                    </Td>
+                    <Td className="font-bold">{formatRs(item.price, t.common.rs)}</Td>
+                    <Td className="text-muted">{item.prepMinutes}m</Td>
+                    <Td>
+                      <Badge tone={item.available ? "success" : "danger"}>
+                        {item.available ? "Available" : "Unavailable"}
+                      </Badge>
+                    </Td>
+                    <Td>
+                      <div className="flex flex-wrap gap-1.5">
+                        <Button
+                          size="sm"
+                          className="cursor-pointer !bg-sky-600 !text-white hover:!bg-sky-500"
+                          icon={<Eye className="h-3.5 w-3.5" />}
+                          onClick={() => setViewRow(item)}
+                        >
+                          View
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="gold"
+                          className="cursor-pointer"
+                          icon={<Pencil className="h-3.5 w-3.5" />}
+                          onClick={() => openEdit(item)}
+                        >
+                          {t.common.edit}
+                        </Button>
+                        <Button
+                          size="sm"
+                          className="cursor-pointer !bg-[var(--text)] !text-[var(--bg-elevated)] hover:!brightness-125"
+                          disabled={actingId === item.id}
+                          onClick={() => void onToggle(item)}
+                        >
+                          {item.available ? "Mark unavailable" : "Mark available"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          className="cursor-pointer"
+                          icon={<Trash2 className="h-3.5 w-3.5" />}
+                          onClick={() => setDeleteRow(item)}
+                        >
+                          {t.common.delete}
+                        </Button>
+                      </div>
+                    </Td>
+                  </Tr>
+                </Fragment>
+              );
+            })}
           </Table>
         )}
       </Card>

@@ -1,3 +1,5 @@
+import type { InventoryAssignment } from "./inventory";
+
 export type CheckInStatus = "checked_in" | "checked_out" | "cancelled";
 
 /**
@@ -47,6 +49,7 @@ export interface CheckInRecord {
   adults: number;
   children: number;
   companions: CheckInCompanion[];
+  inventoryAssignments: InventoryAssignment[];
   checkInAt: string;
   checkOutAt: string;
   /** Original planned departure — kept when guest leaves early */

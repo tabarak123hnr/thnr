@@ -80,7 +80,10 @@ export function RestaurantShell() {
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto px-3 py-4 sm:px-5 sm:py-5">
+      <main
+        data-page-scroll
+        className="flex-1 overflow-y-auto px-3 py-4 sm:px-5 sm:py-5"
+      >
         <div className="mx-auto w-full max-w-[1400px]">
           <Outlet />
         </div>

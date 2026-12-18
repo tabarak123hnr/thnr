@@ -1,16 +1,33 @@
-import { Eye, FileImage, IdCard, ImagePlus, Lock, LogOut, Pencil, Plus, Trash2, Users } from "lucide-react";
+import {
+  Download,
+  Eye,
+  FileImage,
+  IdCard,
+  ImagePlus,
+  Lock,
+  LogOut,
+  Pencil,
+  Plus,
+  Printer,
+  Receipt,
+  Trash2,
+  Users,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { GuestInvoiceDocument } from "../components/invoice/GuestInvoiceDocument";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { FancySelect, SelectField } from "../components/ui/FancySelect";
 import { Modal } from "../components/ui/Modal";
 import { Field, Input, PageHeader, TextArea } from "../components/ui/Page";
+import { InventoryAssignmentEditor } from "../components/inventory/InventoryAssignmentEditor";
 import { useApp } from "../context/app-context";
 import { useAuth } from "../context/auth-context";
 import { useToast } from "../context/toast-context";
 import { calcCheckoutBill, calcRoomBill, clampDiscountPercent, taxOptionsFromStay } from "../lib/billing";
+import { buildOverallInvoices } from "../lib/invoiceBuild";
 import { uploadImageToCloudinary, uploadImagesToCloudinary } from "../lib/cloudinary";
 import {
   isGuestEmailConfigured,
@@ -26,19 +43,33 @@ import {
 } from "../lib/paymentDisplay";
 import { formatRs } from "../lib/utils";
 import {
+  downloadInvoicePdf,
+  printInvoiceElement,
+  printPosInvoice,
+} from "../lib/invoiceExport";
+import {
   cancelCheckIn,
   checkoutGuest,
   createCheckIn,
   subscribeCheckIns,
   updateCheckIn,
+  updateGuestStayInventory,
   type CheckInCompanion,
   type CheckInRecord,
   type PaymentMethod,
   type PaymentTiming,
 } from "../services/checkIns";
+import {
+  subscribeInventory,
+} from "../services/inventory";
+import type { InventoryItem } from "../types/inventory";
 import { subscribeRooms, type HotelRoom } from "../services/rooms";
 import { subscribeTaxRates, type TaxRate } from "../services/taxRates";
 import { confirmCurrentUserPassword } from "../services/userManagement";
+
+const hotelName =
+  (import.meta.env.VITE_HOTEL_NAME as string | undefined) ||
+  "Tabarak Hotel & Restaurant";
 
 const PURPOSE_OPTIONS = [
   { value: "leisure", label: "Leisure" },
@@ -381,6 +412,10 @@ export function CheckInPage() {
 
   const [rooms, setRooms] = useState<HotelRoom[]>([]);
   const [checkIns, setCheckIns] = useState<CheckInRecord[]>([]);
+  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
+  const [inventoryAssignments, setInventoryAssignments] = useState<
+    CheckInRecord["inventoryAssignments"]
+  >([]);
   const [taxRates, setTaxRates] = useState<TaxRate[]>([]);
   const [filter, setFilter] = useState<"all" | "checked_in" | "checked_out" | "cancelled">(
     "checked_in",
@@ -423,6 +458,9 @@ export function CheckInPage() {
   const [formPaymentMethod, setFormPaymentMethod] = useState<PaymentMethod | "">("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [autoInvoiceCheckInId, setAutoInvoiceCheckInId] = useState<string | null>(null);
+  const [invoiceBusy, setInvoiceBusy] = useState<"print" | "pos" | "pdf" | null>(null);
+  const invoiceSheetRef = useRef<HTMLDivElement>(null);
 
   const showBillingAtCheckIn = showBillingFieldsForTiming(form.paymentTiming);
   const collectPaymentNow =
@@ -432,12 +470,25 @@ export function CheckInPage() {
     const unsubRooms = subscribeRooms(setRooms);
     const unsubCheckIns = subscribeCheckIns(setCheckIns);
     const unsubTax = subscribeTaxRates(setTaxRates);
+    const unsubInventory = subscribeInventory(setInventoryItems, (error) =>
+      toastError("Inventory unavailable", error.message),
+    );
     return () => {
       unsubRooms();
       unsubCheckIns();
       unsubTax();
+      unsubInventory();
     };
-  }, []);
+  }, [toastError]);
+
+  const overallInvoices = useMemo(
+    () => buildOverallInvoices(checkIns, []),
+    [checkIns],
+  );
+  const openInvoice =
+    overallInvoices.find(
+      (candidate) => candidate.checkInId === autoInvoiceCheckInId,
+    ) ?? null;
 
   useEffect(() => {
     return () => {
@@ -582,6 +633,7 @@ export function CheckInPage() {
     setCustomTaxPercent("");
     setTaxAppliesToRoom(true);
     setFormPaymentMethod("");
+    setInventoryAssignments([]);
     setFormError(null);
     setEditingId(null);
     setLockedRoomId(null);
@@ -629,6 +681,7 @@ export function CheckInPage() {
     setTaxSelect("none");
     setCustomTaxPercent("");
     setTaxAppliesToRoom(true);
+    setInventoryAssignments([]);
     setFormError(null);
     setEditingId(null);
     setLockedRoomId(room.id);
@@ -688,6 +741,7 @@ export function CheckInPage() {
         cnicBackImageUrl: c.cnicBackImageUrl || null,
       })),
     );
+    setInventoryAssignments(row.inventoryAssignments ?? []);
     setNightlyRate(row.nightlyRate || rooms.find((r) => r.id === row.roomId)?.rate || 0);
     setExtraCharges(row.extraCharges || 0);
     setDiscountPercent(row.discountPercent ? String(row.discountPercent) : "");
@@ -979,6 +1033,14 @@ export function CheckInPage() {
       setFormError("Enter who is checking the guest in.");
       return;
     }
+    const invalidAssignment = inventoryAssignments.find(
+      (assignment) =>
+        !Number.isFinite(assignment.quantity) || assignment.quantity <= 0,
+    );
+    if (invalidAssignment) {
+      setFormError(`Enter a valid quantity for ${invalidAssignment.name}.`);
+      return;
+    }
 
     const adults = Math.max(1, Number(form.adults) || 1);
     const children = Math.max(0, Number(form.children) || 0);
@@ -1099,9 +1161,10 @@ export function CheckInPage() {
           checkInPaymentMethod:
             collectPaymentNow && formPaymentMethod ? formPaymentMethod : null,
         });
+        await updateGuestStayInventory(editingId, inventoryAssignments);
         toastSuccess("Check-in updated", `Bill is now ${formatRs(liveBill.totalBill, t.common.rs)}`);
       } else {
-        await createCheckIn({
+        const checkInId = await createCheckIn({
           roomId: room.id,
           roomNumber: room.number,
           guestName: form.guestName,
@@ -1115,6 +1178,7 @@ export function CheckInPage() {
           companions: companionPayload,
           checkInAt,
           checkOutAt,
+          inventoryAssignments,
           cnicImageUrl: cnicFrontUrl ?? null,
           cnicFrontImageUrl: cnicFrontUrl ?? null,
           cnicBackImageUrl: cnicBackUrl ?? null,
@@ -1137,6 +1201,8 @@ export function CheckInPage() {
           checkInPaymentMethod:
             collectPaymentNow && formPaymentMethod ? formPaymentMethod : null,
         });
+        setMode(null);
+        setAutoInvoiceCheckInId(checkInId);
 
         const splitPaid =
           form.paymentTiming === "paid_at_checkin"
@@ -1199,6 +1265,55 @@ export function CheckInPage() {
       toastError("Check-in failed", message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function printInvoice() {
+    if (!invoiceSheetRef.current || !openInvoice) return;
+    setInvoiceBusy("print");
+    try {
+      await printInvoiceElement(invoiceSheetRef.current, openInvoice.number);
+    } catch (err) {
+      toastError(
+        "Print failed",
+        err instanceof Error ? err.message : "Could not open the print dialog.",
+      );
+    } finally {
+      setInvoiceBusy(null);
+    }
+  }
+
+  async function printInvoicePos() {
+    if (!openInvoice) return;
+    setInvoiceBusy("pos");
+    try {
+      await printPosInvoice(openInvoice, hotelName, t.common.rs);
+    } catch (err) {
+      toastError(
+        "POS print failed",
+        err instanceof Error ? err.message : "Could not open the POS print dialog.",
+      );
+    } finally {
+      setInvoiceBusy(null);
+    }
+  }
+
+  async function downloadInvoice() {
+    if (!invoiceSheetRef.current || !openInvoice) return;
+    setInvoiceBusy("pdf");
+    try {
+      await downloadInvoicePdf(
+        invoiceSheetRef.current,
+        `${openInvoice.number.replace(/[^\w.-]+/g, "_")}.pdf`,
+      );
+      toastSuccess("Downloaded", `${openInvoice.number}.pdf`);
+    } catch (err) {
+      toastError(
+        "Download failed",
+        err instanceof Error ? err.message : "Could not create PDF.",
+      );
+    } finally {
+      setInvoiceBusy(null);
     }
   }
 
@@ -2203,6 +2318,12 @@ export function CheckInPage() {
             </div>
           </div>
 
+          <InventoryAssignmentEditor
+            items={inventoryItems}
+            assignments={inventoryAssignments}
+            onChange={setInventoryAssignments}
+          />
+
           <div>
             <p className="mb-3 text-xs font-bold uppercase tracking-wide text-muted">
               Staff & vehicle
@@ -2242,6 +2363,61 @@ export function CheckInPage() {
             />
           </Field>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(openInvoice)}
+        onClose={() => setAutoInvoiceCheckInId(null)}
+        title={openInvoice?.number ?? "Invoice"}
+        subtitle={
+          openInvoice
+            ? `${openInvoice.guestName} · Room ${openInvoice.roomNumber} · Overall`
+            : undefined
+        }
+        wide
+        xl
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setAutoInvoiceCheckInId(null)}>
+              Close
+            </Button>
+            <Button
+              variant="secondary"
+              icon={<Receipt className="h-4 w-4" />}
+              disabled={invoiceBusy !== null}
+              onClick={() => void printInvoicePos()}
+            >
+              {invoiceBusy === "pos" ? "Printing POS…" : "Print POS"}
+            </Button>
+            <Button
+              variant="secondary"
+              icon={<Printer className="h-4 w-4" />}
+              disabled={invoiceBusy !== null}
+              onClick={() => void printInvoice()}
+            >
+              {invoiceBusy === "print" ? "Printing…" : "Print A4"}
+            </Button>
+            <Button
+              variant="gold"
+              icon={<Download className="h-4 w-4" />}
+              disabled={invoiceBusy !== null}
+              onClick={() => void downloadInvoice()}
+            >
+              {invoiceBusy === "pdf" ? "Preparing…" : "Download PDF"}
+            </Button>
+          </>
+        }
+      >
+        {openInvoice ? (
+          <div className="max-h-[70vh] overflow-auto rounded-xl bg-white p-3 sm:p-5">
+            <GuestInvoiceDocument
+              ref={invoiceSheetRef}
+              invoice={openInvoice}
+              hotelName={hotelName}
+              rs={t.common.rs}
+            />
+          </div>
+        ) : null}
       </Modal>
     </div>
   );

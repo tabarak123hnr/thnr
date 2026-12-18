@@ -7,7 +7,9 @@ import { FancySelect } from "../components/ui/FancySelect";
 import { Modal } from "../components/ui/Modal";
 import { PageHeader } from "../components/ui/Page";
 import { Table, Td, Tr } from "../components/ui/Table";
+import { InventoryAssignmentEditor } from "../components/inventory/InventoryAssignmentEditor";
 import { useApp } from "../context/app-context";
+import { useToast } from "../context/toast-context";
 import { calcRoomBill, taxOptionsFromStay } from "../lib/billing";
 import {
   isBillFullyPaid,
@@ -18,7 +20,13 @@ import {
   resolveBalanceDue,
 } from "../lib/paymentDisplay";
 import { formatRs } from "../lib/utils";
-import { subscribeCheckIns, type CheckInRecord } from "../services/checkIns";
+import {
+  subscribeCheckIns,
+  updateGuestStayInventory,
+  type CheckInRecord,
+} from "../services/checkIns";
+import { subscribeInventory } from "../services/inventory";
+import type { InventoryAssignment, InventoryItem } from "../types/inventory";
 import { subscribeRooms, type HotelRoom } from "../services/rooms";
 
 function formatDateTime(value: string) {
@@ -62,19 +70,49 @@ function resolveBill(row: CheckInRecord, rooms: HotelRoom[]) {
 
 export function GuestsPage() {
   const { t } = useApp();
+  const { success: toastSuccess, error: toastError } = useToast();
   const [checkIns, setCheckIns] = useState<CheckInRecord[]>([]);
   const [rooms, setRooms] = useState<HotelRoom[]>([]);
+  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
+  const [inventoryAssignments, setInventoryAssignments] = useState<InventoryAssignment[]>([]);
+  const [savingInventory, setSavingInventory] = useState(false);
   const [filter, setFilter] = useState<"all" | "checked_in" | "checked_out">("all");
   const [viewRow, setViewRow] = useState<CheckInRecord | null>(null);
 
   useEffect(() => {
     const a = subscribeCheckIns(setCheckIns);
     const b = subscribeRooms(setRooms);
+    const c = subscribeInventory(setInventoryItems, (error) =>
+      toastError("Inventory unavailable", error.message),
+    );
     return () => {
       a();
       b();
+      c();
     };
-  }, []);
+  }, [toastError]);
+
+  function openGuest(row: CheckInRecord) {
+    setViewRow(row);
+    setInventoryAssignments(row.inventoryAssignments ?? []);
+  }
+
+  async function saveGuestInventory() {
+    if (!viewRow || viewRow.status !== "checked_in") return;
+    setSavingInventory(true);
+    try {
+      await updateGuestStayInventory(viewRow.id, inventoryAssignments);
+      setViewRow({ ...viewRow, inventoryAssignments });
+      toastSuccess("Inventory updated", `Saved items assigned to ${viewRow.guestName}.`);
+    } catch (err) {
+      toastError(
+        "Inventory update failed",
+        err instanceof Error ? err.message : "Could not update guest inventory.",
+      );
+    } finally {
+      setSavingInventory(false);
+    }
+  }
 
   const rows = useMemo(() => {
     const list =
@@ -167,6 +205,12 @@ export function GuestsPage() {
                   <Td>
                     <p className="font-semibold">{row.guestName}</p>
                     <p className="text-xs text-muted">{row.phone}</p>
+                    {row.inventoryAssignments.length ? (
+                      <p className="mt-1 text-[11px] text-muted">
+                        {row.inventoryAssignments.length} inventory item
+                        {row.inventoryAssignments.length === 1 ? "" : "s"} assigned
+                      </p>
+                    ) : null}
                   </Td>
                   <Td className="font-semibold">{row.roomNumber}</Td>
                   <Td className="text-xs">
@@ -202,7 +246,7 @@ export function GuestsPage() {
                       size="sm"
                       className="cursor-pointer !bg-sky-600 !text-white hover:!bg-sky-500"
                       icon={<Eye className="h-3.5 w-3.5" />}
-                      onClick={() => setViewRow(row)}
+                      onClick={() => openGuest(row)}
                     >
                       View
                     </Button>
@@ -221,9 +265,25 @@ export function GuestsPage() {
         subtitle={viewRow ? `Room ${viewRow.roomNumber}` : undefined}
         wide
         footer={
-          <Button type="button" variant="secondary" onClick={() => setViewRow(null)}>
-            Close
-          </Button>
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={savingInventory}
+              onClick={() => setViewRow(null)}
+            >
+              Close
+            </Button>
+            {viewRow?.status === "checked_in" ? (
+              <Button
+                type="button"
+                disabled={savingInventory}
+                onClick={() => void saveGuestInventory()}
+              >
+                {savingInventory ? "Saving…" : "Save inventory"}
+              </Button>
+            ) : null}
+          </>
         }
       >
         {viewRow && viewBill ? (
@@ -278,6 +338,12 @@ export function GuestsPage() {
                 )}
               />
             </div>
+            <InventoryAssignmentEditor
+              items={inventoryItems}
+              assignments={inventoryAssignments}
+              disabled={viewRow.status !== "checked_in"}
+              onChange={setInventoryAssignments}
+            />
             <div className="rounded-2xl border border-app bg-accent-soft px-4 py-3">
               <p className="text-xs font-bold uppercase tracking-wide text-[var(--accent)]">
                 Stay total
