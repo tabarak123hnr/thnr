@@ -1,4 +1,4 @@
-import { BedDouble, CalendarPlus, ImagePlus, LogIn, LogOut, Plus, Sparkles, UserRound, X } from "lucide-react";
+import { BedDouble, CalendarPlus, ImagePlus, LogIn, LogOut, Pencil, Plus, Sparkles, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Badge } from "../components/ui/Badge";
@@ -22,7 +22,7 @@ import {
   subscribeCheckIns,
   type CheckInRecord,
 } from "../services/checkIns";
-import { createRoom, subscribeRooms, type HotelRoom, type HotelRoomStatus } from "../services/rooms";
+import { createRoom, deleteRoom, subscribeRooms, updateRoom, type HotelRoom, type HotelRoomStatus } from "../services/rooms";
 import { confirmCurrentUserPassword } from "../services/userManagement";
 import { isOpenBookingStatus } from "../types/bookingRequest";
 import { ROOM_TYPES, type CleaningStatus } from "../types/room";
@@ -118,7 +118,7 @@ const emptyForm: RoomFormState = {
 
 export function RoomsPage() {
   const { t, language } = useApp();
-  const { profile, user } = useAuth();
+  const { profile, user, isAdmin } = useAuth();
   const { success: toastSuccess, error: toastError } = useToast();
   const navigate = useNavigate();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -134,11 +134,14 @@ export function RoomsPage() {
   const [cleaningFilter, setCleaningFilter] = useState<"all" | CleaningStatus>("all");
 
   const [addOpen, setAddOpen] = useState(false);
+  const [editingRoomId, setEditingRoomId] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [imageFiles, setImageFiles] = useState<File[]>([]);
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutPassword, setCheckoutPassword] = useState("");
@@ -211,6 +214,17 @@ export function RoomsPage() {
       selected!.status === "cleaning");
 
   const canCheckOut = Boolean(selected && (selected.guest || activeCheckIn));
+  const canDeleteSelected = Boolean(
+    selected &&
+      selected.status !== "occupied" &&
+      selected.status !== "reserved" &&
+      selected.cleaningStatus !== "cleaning_in_progress" &&
+      !selected.guest &&
+      !selected.booking &&
+      selected.openOrders === 0 &&
+      selectedOpenBookings.length === 0 &&
+      !activeCheckIn,
+  );
 
   const canBookingRequest =
     Boolean(selected) && selected!.status !== "maintenance";
@@ -294,9 +308,25 @@ export function RoomsPage() {
   }
 
   function openAdd() {
+    setEditingRoomId(null);
     setForm(emptyForm);
     setImageFiles([]);
     setImagePreviews([]);
+    setFormError(null);
+    setAddOpen(true);
+  }
+
+  function openEdit(room: HotelRoom) {
+    setEditingRoomId(room.id);
+    setForm({
+      number: room.number,
+      floor: String(room.floor),
+      type: room.type,
+      rate: String(room.rate),
+      capacity: String(room.capacity),
+      beds: String(room.beds),
+      description: room.description,
+    });
     setFormError(null);
     setAddOpen(true);
   }
@@ -332,9 +362,7 @@ export function RoomsPage() {
     setSaving(true);
     setFormError(null);
     try {
-      const images =
-        imageFiles.length > 0 ? await uploadImagesToCloudinary(imageFiles) : [];
-      await createRoom({
+      const input = {
         number: form.number,
         floor,
         type: form.type,
@@ -342,16 +370,45 @@ export function RoomsPage() {
         capacity,
         beds,
         description: form.description,
-        images,
-      });
+      };
+      if (editingRoomId) {
+        await updateRoom(editingRoomId, input);
+        toastSuccess("Room updated", `Room ${form.number.trim()} was updated.`);
+      } else {
+        const images =
+          imageFiles.length > 0 ? await uploadImagesToCloudinary(imageFiles) : [];
+        await createRoom({ ...input, images });
+        toastSuccess("Room added", `Room ${form.number.trim()} is ready.`);
+      }
       setAddOpen(false);
-      toastSuccess("Room added", `Room ${form.number.trim()} is ready.`);
+      setEditingRoomId(null);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to add room.";
+      const message = err instanceof Error
+        ? err.message
+        : editingRoomId
+          ? "Failed to update room."
+          : "Failed to add room.";
       setFormError(message);
-      toastError("Could not add room", message);
+      toastError(editingRoomId ? "Could not update room" : "Could not add room", message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function confirmDeleteRoom() {
+    if (!selected || !canDeleteSelected) return;
+    setDeleteBusy(true);
+    try {
+      await deleteRoom(selected.id);
+      toastSuccess("Room deleted", `Room ${selected.number} was deleted.`);
+      setDeleteOpen(false);
+    } catch (err) {
+      toastError(
+        "Could not delete room",
+        err instanceof Error ? err.message : "Failed to delete room.",
+      );
+    } finally {
+      setDeleteBusy(false);
     }
   }
 
@@ -550,6 +607,36 @@ export function RoomsPage() {
                 </div>
                 <Badge tone={statusTone[selected.status]}>{statusLabel[selected.status]}</Badge>
               </div>
+
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="cursor-pointer"
+                  icon={<Pencil className="h-4 w-4" />}
+                  onClick={() => openEdit(selected)}
+                >
+                  Edit room
+                </Button>
+                {isAdmin ? (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    className="cursor-pointer"
+                    icon={<Trash2 className="h-4 w-4" />}
+                    disabled={!canDeleteSelected}
+                    onClick={() => setDeleteOpen(true)}
+                  >
+                    Delete room
+                  </Button>
+                ) : null}
+              </div>
+              {isAdmin && !canDeleteSelected ? (
+                <p className="text-xs text-muted">
+                  A room can only be deleted when it has no active guest, booking, order, or
+                  cleaning task.
+                </p>
+              ) : null}
 
               {selected.description ? (
                 <p className="text-sm leading-relaxed text-muted">{selected.description}</p>
@@ -865,18 +952,61 @@ export function RoomsPage() {
       </Modal>
 
       <Modal
+        open={deleteOpen}
+        onClose={() => !deleteBusy && setDeleteOpen(false)}
+        title="Delete room?"
+        subtitle={selected ? `Room ${selected.number}` : undefined}
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={deleteBusy}
+              onClick={() => setDeleteOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={deleteBusy || !canDeleteSelected}
+              onClick={() => void confirmDeleteRoom()}
+            >
+              {deleteBusy ? "Deleting…" : "Delete room"}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-muted">
+          This permanently removes this room from the room list. This action cannot be undone.
+        </p>
+      </Modal>
+
+      <Modal
         open={addOpen}
-        onClose={() => !saving && setAddOpen(false)}
-        title="Add room"
-        subtitle="Create a room with photos stored on Cloudinary."
+        onClose={() => {
+          if (saving) return;
+          setAddOpen(false);
+          setEditingRoomId(null);
+        }}
+        title={editingRoomId ? "Edit room" : "Add room"}
+        subtitle={editingRoomId ? "Update room details." : "Create a room with photos stored on Cloudinary."}
         wide
         footer={
           <>
-            <Button type="button" variant="secondary" disabled={saving} onClick={() => setAddOpen(false)}>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={saving}
+              onClick={() => {
+                setAddOpen(false);
+                setEditingRoomId(null);
+              }}
+            >
               {t.common.cancel}
             </Button>
             <Button type="submit" form="add-room-form" disabled={saving}>
-              {saving ? "Saving…" : "Save room"}
+              {saving ? "Saving…" : editingRoomId ? "Save changes" : "Save room"}
             </Button>
           </>
         }
@@ -954,46 +1084,48 @@ export function RoomsPage() {
             />
           </Field>
 
-          <div>
-            <p className="mb-1.5 text-xs font-semibold text-muted">Room pictures</p>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                onPickImages(e.target.files);
-                e.target.value = "";
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-app bg-app px-4 py-8 text-sm transition hover:border-[var(--accent)] hover:bg-accent-soft"
-            >
-              <ImagePlus className="h-7 w-7 text-[var(--accent)]" />
-              <span className="font-semibold">Upload photos</span>
-              <span className="text-xs text-muted">Up to 6 images · Cloudinary · max 8 MB each</span>
-            </button>
-            {imagePreviews.length > 0 ? (
-              <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">
-                {imagePreviews.map((src, i) => (
-                  <div key={src} className="relative aspect-square overflow-hidden rounded-xl">
-                    <img src={src} alt="" className="h-full w-full object-cover" />
-                    <button
-                      type="button"
-                      className="absolute end-1 top-1 cursor-pointer rounded-full bg-black/65 p-1 text-white"
-                      onClick={() => removeImage(i)}
-                      aria-label="Remove"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </div>
+          {!editingRoomId ? (
+            <div>
+              <p className="mb-1.5 text-xs font-semibold text-muted">Room pictures</p>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  onPickImages(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className="flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-app bg-app px-4 py-8 text-sm transition hover:border-[var(--accent)] hover:bg-accent-soft"
+              >
+                <ImagePlus className="h-7 w-7 text-[var(--accent)]" />
+                <span className="font-semibold">Upload photos</span>
+                <span className="text-xs text-muted">Up to 6 images · Cloudinary · max 8 MB each</span>
+              </button>
+              {imagePreviews.length > 0 ? (
+                <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6">
+                  {imagePreviews.map((src, i) => (
+                    <div key={src} className="relative aspect-square overflow-hidden rounded-xl">
+                      <img src={src} alt="" className="h-full w-full object-cover" />
+                      <button
+                        type="button"
+                        className="absolute end-1 top-1 cursor-pointer rounded-full bg-black/65 p-1 text-white"
+                        onClick={() => removeImage(i)}
+                        aria-label="Remove"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </form>
       </Modal>
     </div>

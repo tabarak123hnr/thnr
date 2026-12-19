@@ -1,10 +1,13 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
+  doc,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
+  updateDoc,
   type Unsubscribe,
 } from "firebase/firestore";
 import { auth, db } from "../config/firebase";
@@ -94,4 +97,43 @@ export async function createRoom(input: {
   });
 
   return ref.id;
+}
+
+export async function updateRoom(
+  id: string,
+  input: {
+    number: string;
+    floor: number;
+    type: string;
+    rate: number;
+    capacity: number;
+    beds: number;
+    description: string;
+  },
+) {
+  if (!auth.currentUser) {
+    throw new Error("You must be signed in to update rooms.");
+  }
+
+  const typeMeta = ROOM_TYPES.find((t) => t.value === input.type);
+
+  await updateDoc(doc(db, "rooms", id), {
+    number: input.number.trim(),
+    floor: input.floor,
+    type: input.type,
+    typeUr: typeMeta?.labelUr ?? "",
+    rate: input.rate,
+    capacity: input.capacity,
+    beds: input.beds,
+    description: input.description.trim(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteRoom(id: string) {
+  if (!auth.currentUser) {
+    throw new Error("You must be signed in to delete rooms.");
+  }
+
+  await deleteDoc(doc(db, "rooms", id));
 }
