@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   DoorOpen,
+  Eye,
   LogOut,
   Sparkles,
   Star,
@@ -524,6 +525,16 @@ export function DashboardPage() {
               {t.newCheckIn}
             </Button>
           </Link>
+          <a
+            href="https://hoteleye.punjab.gov.pk/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Button variant="secondary" className="dash-press">
+              <Eye className="h-4 w-4" />
+              Hotel Eye
+            </Button>
+          </a>
         </div>
       </div>
 
