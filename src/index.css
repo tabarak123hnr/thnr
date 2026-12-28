@@ -140,6 +140,29 @@
   }
 }
 
+.dash-kpi {
+  min-height: 92px;
+}
+
+.dash-kpi:not(.dash-kpi-featured) {
+  background:
+    radial-gradient(120% 90% at 100% 120%, color-mix(in oklab, var(--accent) 16%, transparent), transparent 55%),
+    var(--bg-elevated);
+}
+
+.dash-kpi-featured {
+  background:
+    radial-gradient(90% 80% at 100% 120%, rgb(232 197 71 / 0.38), transparent 52%),
+    linear-gradient(135deg, #1a1a1a 0%, #0c0c0c 58%, #2a220c 100%);
+  border: 1px solid rgb(212 175 55 / 0.28);
+  box-shadow: var(--shadow);
+}
+
+.dash-gold-btn {
+  background: linear-gradient(90deg, #e8c547, #d4af37);
+  box-shadow: 0 6px 16px rgb(212 175 55 / 0.28);
+}
+
 .dash-card {
   transition:
     transform 200ms ease,
