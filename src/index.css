@@ -140,6 +140,76 @@
   }
 }
 
+.dash-card {
+  transition:
+    transform 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.dash-card:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 10px 24px rgb(0 0 0 / 0.08),
+    0 2px 6px rgb(0 0 0 / 0.04);
+}
+
+.dark .dash-card:hover {
+  box-shadow:
+    0 12px 28px rgb(0 0 0 / 0.45),
+    0 2px 8px rgb(0 0 0 / 0.28);
+}
+
+.dash-press {
+  transition:
+    transform 150ms ease,
+    filter 150ms ease,
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+.dash-press:hover {
+  transform: translateY(-1px);
+}
+
+.dash-press:active {
+  transform: scale(0.97);
+}
+
+@keyframes dash-badge-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.78;
+    transform: scale(1.03);
+  }
+}
+
+.dash-badge-pulse {
+  animation: dash-badge-pulse 1.5s ease-in-out infinite;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-root *,
+  .dash-card,
+  .dash-press,
+  .dash-badge-pulse {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .dash-card:hover,
+  .dash-press:hover,
+  .dash-press:active {
+    transform: none;
+  }
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;

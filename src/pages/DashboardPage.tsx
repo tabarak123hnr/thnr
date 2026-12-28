@@ -6,17 +6,33 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import {
+  AreaSpark,
+  DashCard,
+  GroupedBarChart,
+  MetricCard,
+  OccupancyDonut,
+} from "../components/dashboard/DashboardWidgets";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
-import { Card, CardHeader } from "../components/ui/Card";
+import { CardHeader } from "../components/ui/Card";
 import { EmptyState, PageHeader } from "../components/ui/Page";
 import { useApp } from "../context/app-context";
 import {
   buildOpsNotifications,
   formatNotificationAge,
 } from "../lib/buildNotifications";
+import {
+  dashDurations,
+  dashKpiItem,
+  dashKpiList,
+  dashPage,
+  dashSection,
+  dashSectionList,
+} from "../lib/dashboardMotion";
 import { todayIsoDate } from "../lib/dutyPerformance";
 import { cn, formatAge, formatRs } from "../lib/utils";
 import { subscribeBookingRequests } from "../services/bookingRequests";
@@ -105,233 +121,6 @@ const dutyStatusOrder: Record<DutyStatus, number> = {
   cancelled: 4,
 };
 
-function MetricCard({
-  label,
-  value,
-  icon,
-  featured = false,
-  hint,
-}: {
-  label: string;
-  value: string;
-  icon: ReactNode;
-  featured?: boolean;
-  hint?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        "relative overflow-hidden rounded-2xl p-4 sm:p-5",
-        featured
-          ? "bg-[var(--text)] text-[var(--bg)] shadow-[var(--shadow)]"
-          : "surface",
-      )}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <p
-          className={cn(
-            "text-sm font-medium",
-            featured ? "text-white/70 dark:text-black/60" : "text-muted",
-          )}
-        >
-          {label}
-        </p>
-        <span
-          className={cn(
-            "flex h-9 w-9 items-center justify-center rounded-full",
-            featured
-              ? "bg-white/15 text-white dark:bg-black/10 dark:text-black"
-              : "bg-accent-soft text-[var(--accent)]",
-          )}
-        >
-          {icon}
-        </span>
-      </div>
-      <p className="mt-4 text-3xl font-extrabold tracking-tight tabular-nums">
-        {value}
-      </p>
-      {hint ? (
-        <p
-          className={cn(
-            "mt-1 text-xs",
-            featured ? "text-white/55 dark:text-black/50" : "text-muted",
-          )}
-        >
-          {hint}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-function OccupancyDonut({
-  percent,
-  occupied,
-  total,
-}: {
-  percent: number;
-  occupied: number;
-  total: number;
-}) {
-  const size = 168;
-  const strokeWidth = 18;
-  const radius = (size - strokeWidth) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const filled = Math.max(0, Math.min(100, percent));
-  const dash = (filled / 100) * circumference;
-
-  return (
-    <div className="relative mx-auto" style={{ width: size, height: size }}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="var(--text)"
-          strokeWidth={strokeWidth}
-          opacity={0.12}
-        />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="var(--accent)"
-          strokeWidth={strokeWidth}
-          strokeDasharray={`${dash} ${circumference - dash}`}
-          strokeLinecap="round"
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-        <p className="text-3xl font-extrabold tracking-tight tabular-nums">{percent}%</p>
-        <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">
-          Occupied
-        </p>
-        <p className="mt-1 text-xs text-muted">
-          {occupied}/{total || 0}
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function GroupedBarChart({
-  points,
-}: {
-  points: { label: string; room: number; food: number }[];
-}) {
-  const max = Math.max(...points.flatMap((p) => [p.room, p.food]), 1);
-  const tip = [...points].reverse().find((p) => p.room > 0 || p.food > 0) || points[points.length - 1];
-
-  return (
-    <div className="relative pt-8">
-      {tip ? (
-        <div
-          className="pointer-events-none absolute top-0 z-10 rounded-lg bg-[var(--text)] px-2.5 py-1 text-[11px] font-bold text-[var(--bg)] shadow"
-          style={{
-            left: `${(points.indexOf(tip) / Math.max(points.length - 1, 1)) * 100}%`,
-            transform: "translateX(-50%)",
-          }}
-        >
-          {formatRs(tip.room + tip.food)}
-          <span className="absolute start-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-[var(--text)]" />
-        </div>
-      ) : null}
-
-      <div className="flex h-48 items-end gap-2 sm:gap-3">
-        {points.map((p) => {
-          const roomH = Math.max(p.room > 0 ? 8 : 0, Math.round((p.room / max) * 100));
-          const foodH = Math.max(p.food > 0 ? 8 : 0, Math.round((p.food / max) * 100));
-          return (
-            <div key={p.label} className="flex min-w-0 flex-1 flex-col items-center gap-2">
-              <div className="flex h-40 w-full items-end justify-center gap-1">
-                <div
-                  className="w-[42%] max-w-5 rounded-t-md bg-[var(--text)] transition-all"
-                  style={{ height: `${roomH}%` }}
-                  title={`Rooms ${formatRs(p.room)}`}
-                />
-                <div
-                  className="w-[42%] max-w-5 rounded-t-md bg-[var(--accent)] transition-all"
-                  style={{ height: `${foodH}%` }}
-                  title={`Food ${formatRs(p.food)}`}
-                />
-              </div>
-              <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-                {p.label}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-muted">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-[var(--text)]" /> Rooms
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-[var(--accent)]" /> Food
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function AreaSpark({
-  seriesA,
-  seriesB,
-}: {
-  seriesA: number[];
-  seriesB: number[];
-}) {
-  const w = 320;
-  const h = 120;
-  const max = Math.max(...seriesA, ...seriesB, 1);
-  const toPoints = (values: number[]) =>
-    values
-      .map((v, i) => {
-        const x = values.length <= 1 ? 0 : (i / (values.length - 1)) * w;
-        const y = h - (v / max) * (h - 12) - 6;
-        return `${x},${y}`;
-      })
-      .join(" ");
-
-  const areaPath = (values: number[]) => {
-    if (!values.length) return "";
-    const line = values
-      .map((v, i) => {
-        const x = values.length <= 1 ? 0 : (i / (values.length - 1)) * w;
-        const y = h - (v / max) * (h - 12) - 6;
-        return `${i === 0 ? "M" : "L"}${x} ${y}`;
-      })
-      .join(" ");
-    return `${line} L ${w} ${h} L 0 ${h} Z`;
-  };
-
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="h-32 w-full" preserveAspectRatio="none">
-      <path d={areaPath(seriesA)} fill="color-mix(in oklab, var(--text) 18%, transparent)" />
-      <path d={areaPath(seriesB)} fill="color-mix(in oklab, var(--accent) 28%, transparent)" />
-      <polyline
-        points={toPoints(seriesA)}
-        fill="none"
-        stroke="var(--text)"
-        strokeWidth="2.5"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      <polyline
-        points={toPoints(seriesB)}
-        fill="none"
-        stroke="var(--accent)"
-        strokeWidth="2.5"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
 function MonthCalendar({
   arrivalDays,
   departureDays,
@@ -395,6 +184,9 @@ function MonthCalendar({
 
 export function DashboardPage() {
   const { t, language } = useApp();
+  const reduceMotion = useReducedMotion();
+  const [ordersIntro, setOrdersIntro] = useState(true);
+  const [chartsReady, setChartsReady] = useState(false);
 
   const [rooms, setRooms] = useState<HotelRoom[]>([]);
   const [checkIns, setCheckIns] = useState<CheckInRecord[]>([]);
@@ -424,6 +216,17 @@ export function DashboardPage() {
   useEffect(() => {
     const id = window.setInterval(() => setTick(Date.now()), 30_000);
     return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const readyId = window.setTimeout(() => setChartsReady(true), 220);
+    const introId = window.setTimeout(() => {
+      setOrdersIntro(false);
+    }, 900);
+    return () => {
+      window.clearTimeout(readyId);
+      window.clearTimeout(introId);
+    };
   }, []);
 
   const dayStart = startOfDayMs();
@@ -640,18 +443,25 @@ export function DashboardPage() {
       ? Math.round((kpis.occupied / kpis.totalRooms) * 100)
       : 0;
 
+  const orderSlide = language === "ur" ? -24 : 24;
+
   return (
-    <div>
+    <motion.div
+      className="dash-root"
+      variants={dashPage}
+      initial={reduceMotion ? false : "hidden"}
+      animate="show"
+    >
       <PageHeader
         title={t.today}
         subtitle={t.todaySub}
         actions={
           <>
             <Link to="/check-in" className="w-full sm:w-auto">
-              <Button className="w-full sm:w-auto">{t.newCheckIn}</Button>
+              <Button className="dash-press w-full sm:w-auto">{t.newCheckIn}</Button>
             </Link>
             <Link to="/counter" className="w-full sm:w-auto">
-              <Button variant="secondary" className="w-full sm:w-auto">
+              <Button variant="secondary" className="dash-press w-full sm:w-auto">
                 {t.newOrder}
               </Button>
             </Link>
@@ -661,7 +471,7 @@ export function DashboardPage() {
               rel="noopener noreferrer"
               className="w-full sm:w-auto"
             >
-              <Button variant="secondary" className="w-full sm:w-auto">
+              <Button variant="secondary" className="dash-press w-full sm:w-auto">
                 <Eye className="h-4 w-4" />
                 Hotel Eye
               </Button>
@@ -670,287 +480,353 @@ export function DashboardPage() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          featured
-          label={t.revenueToday}
-          value={formatRs(revenue.total, t.common.rs)}
-          hint={`${revenue.checkOutCount} checkout · ${revenue.orderCount} orders`}
-          icon={<Wallet className="h-4 w-4" />}
-        />
-        <MetricCard
-          label={t.arriving}
-          value={String(kpis.arriving)}
-          hint={t.expectedToday}
-          icon={<Users className="h-4 w-4" />}
-        />
-        <MetricCard
-          label={t.occupied}
-          value={
-            kpis.totalRooms
-              ? `${kpis.occupied}/${kpis.totalRooms}`
-              : String(kpis.occupied)
-          }
-          hint={`${occPct}% ${t.live}`}
-          icon={<BedDouble className="h-4 w-4" />}
-        />
-        <MetricCard
-          label={t.departing}
-          value={String(kpis.departing)}
-          hint={
-            kpis.departingOverdue
-              ? `${kpis.departingOverdue} ${t.overdue}`
-              : t.expectedToday
-          }
-          icon={<LogOut className="h-4 w-4" />}
-        />
-      </div>
-
-      <div className="mt-4 grid gap-4 xl:grid-cols-[1.55fr_1fr]">
-        <Card>
-          <CardHeader
-            title="Results"
-            action={
-              <Link to="/accounts">
-                <Button size="sm" variant="gold">
-                  Check now
-                </Button>
-              </Link>
+      <motion.div
+        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        variants={dashKpiList}
+        initial={reduceMotion ? false : "hidden"}
+        animate="show"
+      >
+        <motion.div variants={dashKpiItem}>
+          <MetricCard
+            featured
+            label={t.revenueToday}
+            value={revenue.total}
+            formatValue={(n) => formatRs(n, t.common.rs)}
+            hint={`${revenue.checkOutCount} checkout · ${revenue.orderCount} orders`}
+            icon={<Wallet className="h-4 w-4" />}
+          />
+        </motion.div>
+        <motion.div variants={dashKpiItem}>
+          <MetricCard
+            label={t.arriving}
+            value={kpis.arriving}
+            hint={t.expectedToday}
+            icon={<Users className="h-4 w-4" />}
+          />
+        </motion.div>
+        <motion.div variants={dashKpiItem}>
+          <MetricCard
+            label={t.occupied}
+            value={kpis.occupied}
+            formatValue={(n) =>
+              kpis.totalRooms ? `${n}/${kpis.totalRooms}` : String(n)
             }
+            hint={`${occPct}% ${t.live}`}
+            icon={<BedDouble className="h-4 w-4" />}
           />
-          <p className="mb-2 text-sm text-muted">
-            Room vs food revenue for the last 7 days.
-          </p>
-          <GroupedBarChart points={weekSeries} />
-        </Card>
+        </motion.div>
+        <motion.div variants={dashKpiItem}>
+          <MetricCard
+            label={t.departing}
+            value={kpis.departing}
+            hint={
+              kpis.departingOverdue
+                ? `${kpis.departingOverdue} ${t.overdue}`
+                : t.expectedToday
+            }
+            icon={<LogOut className="h-4 w-4" />}
+          />
+        </motion.div>
+      </motion.div>
 
-        <Card className="flex flex-col">
-          <CardHeader title={t.occupied} badge={<Badge tone="info">{t.live}</Badge>} />
-          <OccupancyDonut
-            percent={occPct}
-            occupied={kpis.occupied}
-            total={kpis.totalRooms}
-          />
-          <ul className="mt-5 divide-y divide-[color-mix(in_oklab,var(--border)_85%,transparent)]">
-            {attentionItems.length === 0 ? (
-              <li className="py-3 text-sm text-muted">
-                Nothing urgent — dirty rooms and overdue items show here.
-              </li>
+      <motion.div
+        className="mt-4 grid gap-4 xl:grid-cols-[1.55fr_1fr]"
+        variants={dashSectionList}
+        initial={reduceMotion ? false : "hidden"}
+        animate="show"
+      >
+        <motion.div variants={dashSection}>
+          <DashCard>
+            <CardHeader
+              title="Results"
+              action={
+                <Link to="/accounts">
+                  <Button size="sm" variant="gold" className="dash-press">
+                    Check now
+                  </Button>
+                </Link>
+              }
+            />
+            <p className="mb-2 text-sm text-muted">
+              Room vs food revenue for the last 7 days.
+            </p>
+            <GroupedBarChart points={weekSeries} play={chartsReady || Boolean(reduceMotion)} />
+          </DashCard>
+        </motion.div>
+
+        <motion.div variants={dashSection}>
+          <DashCard className="flex h-full flex-col">
+            <CardHeader
+              title={t.occupied}
+              badge={
+                <Badge tone="info" className="dash-badge-pulse">
+                  {t.live}
+                </Badge>
+              }
+            />
+            <OccupancyDonut
+              percent={occPct}
+              occupied={kpis.occupied}
+              total={kpis.totalRooms}
+            />
+            <ul className="mt-5 divide-y divide-[color-mix(in_oklab,var(--border)_85%,transparent)]">
+              {attentionItems.length === 0 ? (
+                <li className="py-3 text-sm text-muted">
+                  Nothing urgent — dirty rooms and overdue items show here.
+                </li>
+              ) : (
+                attentionItems.map((item) => (
+                  <li key={item.id}>
+                    <Link
+                      to={item.href}
+                      className="flex items-start justify-between gap-3 py-3 hover:opacity-90"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{item.title}</p>
+                        <p className="mt-0.5 truncate text-xs text-muted">{item.detail}</p>
+                      </div>
+                      <span className="shrink-0 text-[11px] text-muted">{item.age}</span>
+                    </Link>
+                  </li>
+                ))
+              )}
+            </ul>
+            <Link to="/notifications" className="mt-auto pt-4">
+              <Button variant="gold" className="dash-press w-full">
+                Check now
+                <ArrowUpRight className="h-4 w-4" />
+              </Button>
+            </Link>
+          </DashCard>
+        </motion.div>
+      </motion.div>
+
+      <motion.div
+        className="mt-4 grid gap-4 xl:grid-cols-[1.55fr_1fr]"
+        variants={dashSectionList}
+        initial={reduceMotion ? false : "hidden"}
+        animate="show"
+      >
+        <motion.div variants={dashSection}>
+          <DashCard>
+            <CardHeader
+              title="Activity"
+              action={
+                <div className="flex flex-wrap gap-3 text-xs text-muted">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-[var(--text)]" /> Checkouts
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-[var(--accent)]" /> Orders
+                  </span>
+                </div>
+              }
+            />
+            <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+              <div className="min-w-0 flex-1">
+                <AreaSpark
+                  seriesA={weekSeries.map((d) => d.checkouts)}
+                  seriesB={weekSeries.map((d) => d.orderCount)}
+                  play={chartsReady || Boolean(reduceMotion)}
+                />
+                <div className="mt-2 flex justify-between text-[10px] font-semibold uppercase tracking-wide text-muted">
+                  {weekSeries.map((d) => (
+                    <span key={d.iso}>{d.label}</span>
+                  ))}
+                </div>
+              </div>
+              <MonthCalendar
+                arrivalDays={calendarMarks.arrivalDays}
+                departureDays={calendarMarks.departureDays}
+              />
+            </div>
+          </DashCard>
+        </motion.div>
+
+        <motion.div variants={dashSection}>
+          <DashCard>
+            <CardHeader
+              title={t.liveOrders}
+              action={
+                <Link
+                  to="/orders"
+                  className="inline-flex items-center gap-1 text-sm font-semibold text-muted hover:text-app"
+                >
+                  {t.viewAll}
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              }
+            />
+            {liveOrders.length === 0 ? (
+              <EmptyState message="No active kitchen orders right now." />
             ) : (
-              attentionItems.map((item) => (
-                <li key={item.id}>
-                  <Link
-                    to={item.href}
-                    className="flex items-start justify-between gap-3 py-3 hover:opacity-90"
+              <ul className="space-y-3">
+                <AnimatePresence initial={!reduceMotion}>
+                  {liveOrders.map((order, index) => {
+                    const late = order.ageMinutes >= 12;
+                    return (
+                      <motion.li
+                        key={order.id}
+                        layout={!reduceMotion}
+                        initial={reduceMotion ? false : { opacity: 0, x: orderSlide }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={reduceMotion ? undefined : { opacity: 0, x: orderSlide }}
+                        transition={{
+                          duration: dashDurations.orders,
+                          delay: !reduceMotion && ordersIntro ? index * 0.07 : 0,
+                          ease: [0.22, 1, 0.36, 1],
+                        }}
+                        className="flex items-start justify-between gap-3 rounded-xl border border-app bg-app px-3 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold">
+                            {order.token}{" "}
+                            <span className="font-medium text-muted">
+                              · Room {order.roomNumber}
+                            </span>
+                          </p>
+                          <p className="mt-0.5 line-clamp-1 text-xs text-muted">
+                            {order.items
+                              .map(
+                                (i) =>
+                                  `${i.qty}× ${
+                                    language === "ur" && i.nameUr ? i.nameUr : i.name
+                                  }`,
+                              )
+                              .join(", ")}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-end">
+                          <Badge
+                            tone={
+                              late
+                                ? "danger"
+                                : order.paymentStatus === "due"
+                                  ? "warning"
+                                  : "info"
+                            }
+                            className={late ? "dash-badge-pulse" : undefined}
+                          >
+                            {late ? "Late" : "Pending"}
+                          </Badge>
+                          <p className="mt-1 text-[11px] text-muted">
+                            {formatAge(order.ageMinutes)}
+                          </p>
+                        </div>
+                      </motion.li>
+                    );
+                  })}
+                </AnimatePresence>
+              </ul>
+            )}
+          </DashCard>
+        </motion.div>
+      </motion.div>
+
+      <motion.div
+        className="mt-4 grid gap-4 lg:grid-cols-2"
+        variants={dashSectionList}
+        initial={reduceMotion ? false : "hidden"}
+        animate="show"
+      >
+        <motion.div variants={dashSection}>
+          <DashCard>
+            <CardHeader
+              title={t.arrivingToday}
+              action={
+                <Link
+                  to="/booking-requests"
+                  className="inline-flex items-center gap-1 text-sm font-semibold text-muted hover:text-app"
+                >
+                  {t.viewAll}
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              }
+            />
+            {arrivalsToday.length === 0 ? (
+              <EmptyState message={t.noArrivals} />
+            ) : (
+              <ul className="space-y-3">
+                {arrivalsToday.map((b) => (
+                  <li
+                    key={b.id}
+                    className="flex items-start justify-between gap-3 rounded-xl border border-app bg-app px-3 py-2.5"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">{item.title}</p>
-                      <p className="mt-0.5 truncate text-xs text-muted">{item.detail}</p>
+                      <p className="font-bold">{b.guestName}</p>
+                      <p className="text-xs text-muted">
+                        Room {b.roomNumber} · {formatShortWhen(b.checkInAt)}
+                      </p>
                     </div>
-                    <span className="shrink-0 text-[11px] text-muted">{item.age}</span>
-                  </Link>
-                </li>
-              ))
-            )}
-          </ul>
-          <Link to="/notifications" className="mt-auto pt-4">
-            <Button variant="gold" className="w-full">
-              Check now
-              <ArrowUpRight className="h-4 w-4" />
-            </Button>
-          </Link>
-        </Card>
-      </div>
-
-      <div className="mt-4 grid gap-4 xl:grid-cols-[1.55fr_1fr]">
-        <Card>
-          <CardHeader
-            title="Activity"
-            action={
-              <div className="flex flex-wrap gap-3 text-xs text-muted">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-[var(--text)]" /> Checkouts
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-[var(--accent)]" /> Orders
-                </span>
-              </div>
-            }
-          />
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-            <div className="min-w-0 flex-1">
-              <AreaSpark
-                seriesA={weekSeries.map((d) => d.checkouts)}
-                seriesB={weekSeries.map((d) => d.orderCount)}
-              />
-              <div className="mt-2 flex justify-between text-[10px] font-semibold uppercase tracking-wide text-muted">
-                {weekSeries.map((d) => (
-                  <span key={d.iso}>{d.label}</span>
-                ))}
-              </div>
-            </div>
-            <MonthCalendar
-              arrivalDays={calendarMarks.arrivalDays}
-              departureDays={calendarMarks.departureDays}
-            />
-          </div>
-        </Card>
-
-        <Card>
-          <CardHeader
-            title={t.liveOrders}
-            action={
-              <Link
-                to="/orders"
-                className="inline-flex items-center gap-1 text-sm font-semibold text-muted hover:text-app"
-              >
-                {t.viewAll}
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
-            }
-          />
-          {liveOrders.length === 0 ? (
-            <EmptyState message="No active kitchen orders right now." />
-          ) : (
-            <ul className="space-y-3">
-              {liveOrders.map((order) => (
-                <li
-                  key={order.id}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-app bg-app px-3 py-2.5"
-                >
-                  <div className="min-w-0">
-                    <p className="font-bold">
-                      {order.token}{" "}
-                      <span className="font-medium text-muted">
-                        · Room {order.roomNumber}
-                      </span>
-                    </p>
-                    <p className="mt-0.5 line-clamp-1 text-xs text-muted">
-                      {order.items
-                        .map(
-                          (i) =>
-                            `${i.qty}× ${
-                              language === "ur" && i.nameUr ? i.nameUr : i.name
-                            }`,
-                        )
-                        .join(", ")}
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-end">
                     <Badge
                       tone={
-                        order.ageMinutes >= 12
-                          ? "danger"
-                          : order.paymentStatus === "due"
-                            ? "warning"
-                            : "info"
+                        b.status === "pending"
+                          ? "warning"
+                          : b.status === "reserved" || b.status === "confirmed"
+                            ? "info"
+                            : "muted"
                       }
                     >
-                      {order.ageMinutes >= 12 ? "Late" : "Pending"}
-                    </Badge>
-                    <p className="mt-1 text-[11px] text-muted">
-                      {formatAge(order.ageMinutes)}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </div>
-
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader
-            title={t.arrivingToday}
-            action={
-              <Link
-                to="/booking-requests"
-                className="inline-flex items-center gap-1 text-sm font-semibold text-muted hover:text-app"
-              >
-                {t.viewAll}
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
-            }
-          />
-          {arrivalsToday.length === 0 ? (
-            <EmptyState message={t.noArrivals} />
-          ) : (
-            <ul className="space-y-3">
-              {arrivalsToday.map((b) => (
-                <li
-                  key={b.id}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-app bg-app px-3 py-2.5"
-                >
-                  <div className="min-w-0">
-                    <p className="font-bold">{b.guestName}</p>
-                    <p className="text-xs text-muted">
-                      Room {b.roomNumber} · {formatShortWhen(b.checkInAt)}
-                    </p>
-                  </div>
-                  <Badge
-                    tone={
-                      b.status === "pending"
-                        ? "warning"
+                      {b.status === "pending"
+                        ? "Pending"
                         : b.status === "reserved" || b.status === "confirmed"
-                          ? "info"
-                          : "muted"
-                    }
-                  >
-                    {b.status === "pending"
-                      ? "Pending"
-                      : b.status === "reserved" || b.status === "confirmed"
-                        ? "Reserved"
-                        : b.status}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+                          ? "Reserved"
+                          : b.status}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </DashCard>
+        </motion.div>
 
-        <Card>
-          <CardHeader
-            title={t.liveDutyRoster}
-            badge={
-              todaysDuties.length ? (
-                <Badge tone="gold">{todaysDuties.length}</Badge>
-              ) : undefined
-            }
-            action={
-              <Link
-                to="/duties-roster"
-                className="inline-flex items-center gap-1 text-sm font-semibold text-muted hover:text-app"
-              >
-                {t.viewAll}
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
-            }
-          />
-          {todaysDuties.length === 0 ? (
-            <EmptyState message={t.noDutiesToday} />
-          ) : (
-            <ul className="space-y-3">
-              {todaysDuties.map((row) => (
-                <li
-                  key={row.id}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-app bg-app px-3 py-2.5"
+        <motion.div variants={dashSection}>
+          <DashCard>
+            <CardHeader
+              title={t.liveDutyRoster}
+              badge={
+                todaysDuties.length ? (
+                  <Badge tone="gold">{todaysDuties.length}</Badge>
+                ) : undefined
+              }
+              action={
+                <Link
+                  to="/duties-roster"
+                  className="inline-flex items-center gap-1 text-sm font-semibold text-muted hover:text-app"
                 >
-                  <div className="min-w-0">
-                    <p className="font-semibold">{row.title}</p>
-                    <p className="mt-0.5 text-xs text-muted">
-                      {row.assigneeName || t.unassigned} · {row.shift}
-                    </p>
-                  </div>
-                  <Badge tone={dutyStatusTone[row.status]}>
-                    {dutyStatusLabel[row.status]}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </div>
-    </div>
+                  {t.viewAll}
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+              }
+            />
+            {todaysDuties.length === 0 ? (
+              <EmptyState message={t.noDutiesToday} />
+            ) : (
+              <ul className="space-y-3">
+                {todaysDuties.map((row) => (
+                  <li
+                    key={row.id}
+                    className="flex items-start justify-between gap-3 rounded-xl border border-app bg-app px-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold">{row.title}</p>
+                      <p className="mt-0.5 text-xs text-muted">
+                        {row.assigneeName || t.unassigned} · {row.shift}
+                      </p>
+                    </div>
+                    <Badge
+                      tone={dutyStatusTone[row.status]}
+                      className={row.status === "in_progress" ? "dash-badge-pulse" : undefined}
+                    >
+                      {dutyStatusLabel[row.status]}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </DashCard>
+        </motion.div>
+      </motion.div>
+    </motion.div>
   );
 }

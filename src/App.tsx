@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ProtectedRoute } from "./components/auth/ProtectedRoute";
 import { RestaurantProtectedRoute } from "./components/restaurant/RestaurantProtectedRoute";
@@ -12,7 +13,6 @@ import { BookingRequestsPage } from "./pages/BookingRequestsPage";
 import { CheckInPage } from "./pages/CheckInPage";
 import { AttendancePage } from "./pages/AttendancePage";
 import { CounterPage } from "./pages/CounterPage";
-import { DashboardPage } from "./pages/DashboardPage";
 import { DutiesRosterPage } from "./pages/DutiesRosterPage";
 import { EmployeesPage } from "./pages/EmployeesPage";
 import { FeedbackPage } from "./pages/FeedbackPage";
@@ -32,6 +32,10 @@ import { ReportsPage } from "./pages/ReportsPage";
 import { RoomsPage } from "./pages/RoomsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { UserManagementPage } from "./pages/UserManagementPage";
+
+const DashboardPage = lazy(() =>
+  import("./pages/DashboardPage").then((mod) => ({ default: mod.DashboardPage })),
+);
 
 export default function App() {
   return (
@@ -54,7 +58,20 @@ export default function App() {
 
             <Route element={<ProtectedRoute />}>
               <Route element={<AppShell />}>
-                <Route index element={<DashboardPage />} />
+                <Route
+                  index
+                  element={
+                    <Suspense
+                      fallback={
+                        <div className="py-16 text-center text-sm text-muted">
+                          Loading dashboard…
+                        </div>
+                      }
+                    >
+                      <DashboardPage />
+                    </Suspense>
+                  }
+                />
                 <Route path="notifications" element={<NotificationsPage />} />
                 <Route path="rooms" element={<RoomsPage />} />
                 <Route path="check-in" element={<CheckInPage />} />
